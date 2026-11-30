@@ -27,8 +27,8 @@ NOTE_KEYS = {"A": 0, "W": 1, "S": 2, "E": 3, "D": 4, "F": 5, "T": 6, "G": 7,
              "Y": 8, "Z": 8,    # na český klávesnici je Y a Z prohozený, fungujou obě
              "H": 9, "U": 10, "J": 11, "K": 12, "O": 13, "L": 14, "P": 15}
 VELOCITY = 100    # síla úhozu z klávesnice, pořád stejná (počítač nepozná, jak silně mačkám), max je 127
-# názvy 12 půltónů v oktávě, pozor B je anglicky, u nás se tomu říká H
-NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+# názvy 12 půltónů v oktávě, česky (německy): H je anglický B a B je anglický A#/Bb
+NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "B", "H")
 
 
 def note_name(note: int) -> str:

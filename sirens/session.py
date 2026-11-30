@@ -13,6 +13,7 @@ na jinou (sound_of / apply_sound) a zdvojení celý stopy (duplicate).
 
 import json
 import os
+from dataclasses import asdict
 from pathlib import Path
 
 from sirens.audio.blocks import CATALOG as BLOCKS
@@ -40,6 +41,12 @@ def sound_of(track) -> dict:
     }
 
 
+def _is_empty(pattern) -> bool:
+    """Pattern, na kterej nikdo nesáh: žádný noty, 1 takt, normální mřížka.
+    Takovej se neukládá, při načtení se vyrobí sám (Track má A až H vždycky)."""
+    return not pattern.notes and pattern.bars == 1 and pattern.grid == STEPS_PER_BAR
+
+
 def _track(track) -> dict:
     return {
         "name": track.name,
@@ -47,10 +54,12 @@ def _track(track) -> dict:
         "current": track.current,
         "view_low": track.view_low,
         **sound_of(track),          # ** vysype sem všechny klíče ze sound_of (instrument, blocks)
-        # nota jako [krok, výška, délka, síla]; krok = jeden krok mřížky patternu (grid: 16 nebo 48 na takt)
+        # nota jako {"step": .., "pitch": .., "length": .., "velocity": ..}, asdict to udělá z Note sám
+        # krok = jeden krok mřížky patternu (grid: 16 nebo 48 na takt), pitch = MIDI číslo (60 = C4)
+        # noty seřazený podle času (a pak výšky), ať se to v souboru čte popořadě
         "patterns": {name: {"bars": pattern.bars, "grid": pattern.grid,
-                            "notes": [[n.step, n.pitch, n.length, n.velocity] for n in pattern.notes]}
-                     for name, pattern in track.patterns.items()},
+                            "notes": [asdict(n) for n in sorted(pattern.notes, key=lambda n: (n.step, n.pitch))]}
+                     for name, pattern in track.patterns.items() if not _is_empty(pattern)},
         "arrangement": {str(bar): name for bar, name in track.arrangement.items()},
     }
 
@@ -92,6 +101,17 @@ def apply_sound(track, data: dict):
     instrument.rack.changed()        # znovu propojit, některý bloky mohly bejt uložený vypnutý
 
 
+def _load_note(item, scale: float) -> Note:
+    """Nota ze souboru. Novej formát je slovník {"step": .., "pitch": ..},
+    starší soubory maj seznam [krok, výška, délka, síla] (a úplně starý ani tu sílu, pak je 100)."""
+    # Note(**slovník) rozbalí klíče do pojmenovanejch argumentů, Note(*seznam) rozbalí seznam popořadě
+    note = Note(**item) if isinstance(item, dict) else Note(*item)
+    # přepočet na jinou mřížku (jen u starejch triol), jinak je scale 1 a nic se nezmění
+    note.step = round(note.step * scale)
+    note.length = max(1, round(note.length * scale))
+    return note
+
+
 def _restore_track(track, data: dict):
     track.name = data.get("name", track.name)
     track.muted = data.get("muted", False)
@@ -100,15 +120,13 @@ def _restore_track(track, data: dict):
     apply_sound(track, data)
     for name, item in data.get("patterns", {}).items():
         if name in track.patterns:
-            # starší soubory: bez "grid" (= šestnáctiny) a noty jen [krok, výška, délka] (síla pak 100)
+            # starší soubory: bez "grid" (= šestnáctiny)
             grid = item.get("grid", STEPS_PER_BAR)
             # 16 a 48 umíme, starý trioly (grid 12 nebo 24) už ne, ty přepočítáme na šestnáctiny
             new_grid = grid if grid in GRIDS else STEPS_PER_BAR
             pattern = Pattern(item.get("bars", 1), new_grid)
             scale = new_grid / grid
-            # Note(*note): seznam [krok, výška, délka, síla] se rozbalí do argumentů
-            pattern.notes = [Note(round(n[0] * scale), n[1], max(1, round(n[2] * scale)), *n[3:])
-                             for n in item.get("notes", [])]
+            pattern.notes = [_load_note(n, scale) for n in item.get("notes", [])]
             track.patterns[name] = pattern
     track.arrangement = {int(bar): name for bar, name in data.get("arrangement", {}).items()}
 
@@ -156,6 +174,19 @@ def restore(data: dict, song, painter):
             layer.enabled = item.get("enabled", True)
 
 
+def _round(data):
+    """Desetinný čísla zkrátí na 4 místa (0.0025244789... -> 0.0025), ať jde soubor číst
+    a upravit i ručně. Rozdíl neni slyšet. Slovníky a seznamy projde do hloubky:
+    funkce volá sama sebe na každou hodnotu uvnitř."""
+    if isinstance(data, float):
+        return round(data, 4)
+    if isinstance(data, dict):
+        return {key: _round(value) for key, value in data.items()}
+    if isinstance(data, list):
+        return [_round(item) for item in data]
+    return data     # int, text, True/False zůstanou, jak jsou
+
+
 def write(path: Path, data: dict):
     """Zapíše stav do souboru.
 
@@ -164,7 +195,7 @@ def write(path: Path, data: dict):
     """
     path.parent.mkdir(parents=True, exist_ok=True)     # složka (např. ~/.sirens) nemusí ještě existovat
     temp = path.with_suffix(".tmp")
-    temp.write_text(json.dumps(data, indent=1), encoding="utf-8")   # indent=1: čitelný odsazení
+    temp.write_text(json.dumps(_round(data), indent=2), encoding="utf-8")   # indent=2: odsazení, ať je vidět, co je v čem
     os.replace(temp, path)
 
 

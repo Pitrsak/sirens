@@ -1,65 +1,61 @@
 {
- "instrument": {
-  "Attack": 0.017437599391784804,
-  "Decay": 0.5222336459047925,
-  "Sustain": 0.2971698113207547,
-  "Release": 0.1553682951693885,
-  "Volume": 0.18932038834951456
- },
- "blocks": [
-  {
-   "block": "Oscillator",
-   "values": {
-    "Wave": 1,
-    "Octave": -1,
-    "Detune": 0.0,
-    "Pitch drop": 0,
-    "Drop time": 0.06,
-    "Brightness": 1,
-    "Level": 0.5990566037735849
-   },
-   "extra": {},
-   "enabled": true,
-   "automation": {}
+  "instrument": {
+    "Attack": 0.0174,
+    "Decay": 0.5222,
+    "Sustain": 0.2972,
+    "Release": 0.1554,
+    "Volume": 0.1893
   },
-  {
-   "block": "Oscillator",
-   "values": {
-    "Wave": 2,
-    "Octave": 0,
-    "Detune": -6.796116504854368,
-    "Pitch drop": 0,
-    "Drop time": 0.03270115610291635,
-    "Brightness": 1,
-    "Level": 0.39805825242718446
-   },
-   "extra": {},
-   "enabled": true,
-   "automation": {}
-  },
-  {
-   "block": "Filter",
-   "values": {
-    "Mode": 0,
-    "Cutoff": 126.47388794549911,
-    "Resonance": 1.145631067961165,
-    "Envelope": 0.23475728155339812,
-    "Wobble": 0.3800970873786408,
-    "Wobble rate": 0.6666073388423075
-   },
-   "extra": {},
-   "enabled": true,
-   "automation": {}
-  },
-  {
-   "block": "Distortion",
-   "values": {
-    "Drive": 11.367649704951152,
-    "Mix": 0.7518446601941747
-   },
-   "extra": {},
-   "enabled": true,
-   "automation": {}
-  }
- ]
+  "blocks": [
+    {
+      "block": "Oscillator",
+      "values": {
+        "Wave": 1,
+        "Octave": -1,
+        "Detune": 0.0,
+        "Pitch drop": 0,
+        "Drop time": 0.06,
+        "Brightness": 1,
+        "Level": 0.5991
+      },
+      "extra": {},
+      "enabled": true
+    },
+    {
+      "block": "Oscillator",
+      "values": {
+        "Wave": 2,
+        "Octave": 0,
+        "Detune": -6.7961,
+        "Pitch drop": 0,
+        "Drop time": 0.0327,
+        "Brightness": 1,
+        "Level": 0.3981
+      },
+      "extra": {},
+      "enabled": true
+    },
+    {
+      "block": "Filter",
+      "values": {
+        "Mode": 0,
+        "Cutoff": 126.4739,
+        "Resonance": 1.1456,
+        "Envelope": 0.2348,
+        "Wobble": 0.3801,
+        "Wobble rate": 0.6666
+      },
+      "extra": {},
+      "enabled": true
+    },
+    {
+      "block": "Distortion",
+      "values": {
+        "Drive": 11.3676,
+        "Mix": 0.7518
+      },
+      "extra": {},
+      "enabled": true
+    }
+  ]
 }
