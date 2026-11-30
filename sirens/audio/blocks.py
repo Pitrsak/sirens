@@ -249,6 +249,72 @@ class NoiseBlock(SourceBlock):
         self.output = Noise(mul=self.amp())
 
 
+class PianoBlock(SourceBlock):
+    """struna klavíru: kladívko do ní ťukne a pak si volně doznívá.
+
+    struna nekmitá jen na tónu f, ale i na násobcích 2f, 3f, 4f... (alikvoty),
+    takže skládám zvuk ze sinusovek jako aditivní syntéza. Klavír z toho dělaj dvě věci:
+     1) vyšší alikvoty doznívaj rychlejc (n-tá za Ring / n), takže tón je na začátku
+        jasnej a pak měkne a zůstane skoro čistej tón,
+     2) struna je tuhá (ocel), takže alikvoty nejsou přesný násobky, ale trošku výš:
+        f_n = n * f * odmocnina(1 + B * n^2), B roste se sliderem Stiffness.
+    Doznívání je stejná křivka 1 -> 0 jako u Pitch drop (drop_curve), spuštěná stiskem.
+    Obálku nástroje to používá taky, takže puštění klávesy notu utne (Release),
+    na klavír dej Sustain 1 a Decay klidně dlouhej.
+    """
+
+    NAME = "Piano"
+    COUNT = 8           # kolik alikvot (sinusovek) na notu, víc už skoro neni slyšet
+    MAX_STIFF = 0.001   # B při Stiffness 1: osmá alikvota je pak asi o půl půltónu výš
+    PARAMS = [
+        *PITCH_PARAMS[:2],      # Octave a Detune, Pitch drop by u klavíru nedával smysl
+        Param("Ring", 0.2, 10, 3, "s", log=True, help="How long the string rings after it is struck."),
+        Param("Brightness", 0, 1, 0.5, help="How loud the higher overtones are: low = soft and round, "
+                                            "high = bright and hard."),
+        Param("Stiffness", 0, 1, 0.3, help="Stretches the overtones slightly sharp like a real piano "
+                                           "string. 0 = perfectly in tune overtones."),
+        LEVEL,
+    ]
+
+    def __init__(self, instrument):
+        super().__init__(instrument)
+        self.curve = keep(DataTable(size=DROP_POINTS, init=drop_curve()))
+        # pro každou alikvotu hlasitost a posun výšky jako SigTo, přepočítávaj se v set()
+        self.gains = [SigTo(self._gain(n), time=SMOOTH_TIME, init=self._gain(n)) for n in self._numbers()]
+        self.stretch = [SigTo(self._stretch(n), time=SMOOTH_TIME, init=self._stretch(n)) for n in self._numbers()]
+        freq, amp = self.freq(), self.amp()
+        self.parts = []
+        for n, gain, stretch in zip(self._numbers(), self.gains, self.stretch):
+            # doznívání n-tý alikvoty: křivka 1 -> 0 za Ring / n sekund, spustí ji stisk klávesy
+            ring = TrigEnv(instrument.trigger, self.curve, dur=Sig(self.values["Ring"], mul=1 / n), interp=1)
+            loud = Sig(Sig(amp, mul=gain), mul=ring)        # obálka * hlasitost alikvoty * doznívání
+            self.parts.append(Sine(freq=Sig(freq, mul=stretch), mul=loud))
+        # sečíst alikvoty, ale každej hlas (notu) zvlášť, stejnej trik jako v SourceBlock.connect.
+        # 0.5: při Brightness 0.5 je součet hlasitostí 1 + 0.5 + 0.25 + ... skoro 2
+        self.output = Mix(self.parts, voices=len(self.parts[0]), mul=0.5)
+
+    def _numbers(self):
+        return range(1, self.COUNT + 1)     # 1, 2, ..., 8
+
+    def _gain(self, n: int) -> float:
+        """hlasitost n-tý alikvoty: každá další je Brightness-krát tišší (1, b, b^2, ...)."""
+        return self.get("Brightness") ** (n - 1)
+
+    def _stretch(self, n: int) -> float:
+        """kolikrát výš než tón hraje n-tá alikvota: n * odmocnina(1 + B * n^2)."""
+        b = self.get("Stiffness") * self.MAX_STIFF
+        return n * math.sqrt(1 + b * n * n)
+
+    def set(self, label, value):
+        super().set(label, value)
+        if label == "Brightness":
+            for n, gain in zip(self._numbers(), self.gains):
+                gain.value = self._gain(n)
+        if label == "Stiffness":
+            for n, stretch in zip(self._numbers(), self.stretch):
+                stretch.value = self._stretch(n)
+
+
 ROOT_HZ = 261.63    # nota C4: na ní hraje Sampler zvuk v původní výšce
 
 
@@ -490,5 +556,5 @@ class ReverbBlock(EffectBlock):
 
 
 # bloky, který nabízí menu "Add block", v tomhle pořadí (zdroje, pak efekty, mezi nima čára)
-CATALOG = [OscillatorBlock, NoiseBlock, SamplerBlock,
+CATALOG = [OscillatorBlock, PianoBlock, NoiseBlock, SamplerBlock,
            FilterBlock, DistortionBlock, BitcrushBlock, DelayBlock, ReverbBlock]

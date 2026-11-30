@@ -401,6 +401,7 @@ Adjustable (param.py)
      ├─ SourceBlock             zdroj: přičte svůj zvuk k flow
      │   ├─ OscillatorBlock     sinus / pila / obdélník / trojúhelník
      │   ├─ NoiseBlock          bílý šum
+     │   ├─ PianoBlock          struna klavíru: 8 sinusovek, vyšší doznívají rychleji
      │   └─ SamplerBlock        přehraje zvukový soubor
      └─ EffectBlock             efekt: zpracuje flow
          ├─ FilterBlock         filtr + obálka + wobble
@@ -554,7 +555,28 @@ proto se v `set` přepíná přímo `self.osc.type`.
 všechny frekvence naráz a zní jako „šššš“. Výška noty ho nezajímá, používá jen obálku
 (kdy a jak hlasitě). S filtrem dělá vítr, hi-hat, šumění.
 
-**SamplerBlock** (`blocks.py:255`): přehraje zvukový soubor při každé notě.
+**PianoBlock** (`blocks.py:252`): struna klavíru, kterou kladívko ťukne a ona pak sama
+doznívá. Struna nekmitá jen na tónu f, ale i na násobcích 2f, 3f, 4f... (alikvoty). Blok
+proto sečte 8 sinusovek (`Sine`), jednu na každou alikvotu, je to aditivní syntéza.
+Klavír z toho dělají tři věci, všechny počítáme sami:
+
+1. **Doznívání**: n-tá alikvota doznívá za `Ring / n` sekund (`TrigEnv` s křivkou
+   `drop_curve`, stejnou jako u Pitch drop, spustí ji stisk klávesy). Vyšší alikvoty tedy
+   zmizí dřív, tón je na začátku jasný a pak měkne, až zbude skoro čistý tón.
+2. **Barva** (`_gain`): n-tá alikvota má hlasitost `Brightness^(n-1)`, tedy 1, b, b², ...
+   Při Brightness 0,5: 1; 0,5; 0,25; ... Malé Brightness = kulatý měkký tón.
+3. **Tuhost struny** (`_stretch`): ocelová struna je tuhá, takže alikvoty nejsou přesné násobky,
+   ale trochu výš: `f_n = n * f * sqrt(1 + B * n²)`. B je Stiffness * 0,001; při Stiffness 1
+   je osmá alikvota zhruba o půl půltónu výš. Právě tohle „rozladění“ dělá zvuk klavírovým.
+
+Brightness a Stiffness nejsou přímo signály v pyo, ale čísla spočítaná z nich pro každou
+alikvotu. Proto je v `set` přepočítáme a pošleme do `SigTo` (`gains`, `stretch`), stejně
+jako `_ratio` u Octave. Alikvoty se sečtou přes `Mix(..., voices=4)`, každá nota zvlášť
+(stejný trik jako `SourceBlock.connect`). Používá i obálku nástroje, takže puštění klávesy
+notu utne (Release); pro klavír dej Sustain 1. Hotový preset: `assets/presets/keys/piano.json`.
+Spotřeba: 4 držené noty asi 0,6 % jednoho jádra.
+
+**SamplerBlock** (`blocks.py:321`): přehraje zvukový soubor při každé notě.
 
 ```python
 speed = Max(self.instrument.pitch, 1) / ROOT_HZ * self.shift
@@ -573,13 +595,13 @@ přehrávání se řídí délkou `dur`:
 - Sampler používá jen `Level`, ne obálku nástroje. Soubor hraje celý, puštění klávesy ho
   neutne (dobré pro bicí).
 
-`load(path)` (`blocks.py:292`): načte nový soubor, postaví **nový** přehrávač a nechá rack
+`load(path)` (`blocks.py:358`): načte nový soubor, postaví **nový** přehrávač a nechá rack
 znovu propojit. Nepoužívá se výměna tabulky ve starém přehrávači (`setTable`), protože ta by
 mohla smazat starý zvuk, zatímco ho zvukové vlákno čte. Prázdný Sampler má 0,1 s ticha
 (`NewTable(0.1)`). Volá ho tlačítko **Load** a při otevření projektu `load_extra`
 (jen když soubor pořád existuje: `Path(...).exists()`).
 
-#### Efekty: `EffectBlock` (`blocks.py:317-329`)
+#### Efekty: `EffectBlock` (`blocks.py:383-395`)
 
 ```python
 def connect(self, flow):
@@ -597,7 +619,7 @@ Efekt zpracuje, co přitéká. Když nic nepřitéká, nic nevydá. Konkrétní 
   Důvod: ozvěna nebo dozvuk má být jeden pro všechny noty (jinak 4x víc počítání),
   a u ozvěny noty stejně doznívají přes sebe.
 
-#### FilterBlock (`blocks.py:335-382`)
+#### FilterBlock (`blocks.py:401-448`)
 
 Filtr nechá projít jen část frekvencí: **Low-pass** propustí hloubky (zvuk ztmavne),
 **High-pass** výšky (zvuk zeslábne, zprůhlední), **Band-pass** jen pásmo kolem Cutoff.
@@ -632,7 +654,7 @@ return SVF(flow, freq=self.cutoff, q=self.q, type=self.mode)
    hranice se s Resonance pod 1 rozkmitá až do nekonečna (zkoušel jsem šum přes High-pass 6 kHz
    s q 0,5 a vyšlo inf). Proto slider Resonance začíná na 1 a Clip hlídá i starý uložený soubory.
 
-#### ShaperBlock: vlastní křivka (`blocks.py:385-420`)
+#### ShaperBlock: vlastní křivka (`blocks.py:451-486`)
 
 Tohle je **naše vlastní zpracování signálu** (waveshaping). Každý vzorek x (číslo -1..1)
 projde funkcí y = curve(x), kterou si počítáme sami.
@@ -659,7 +681,7 @@ def process(self, flow):
 - Když se pohne sliderem, který mění tvar (`SHAPE`), tabulka se přepočítá (`set`).
 - `curve` je v ShaperBlock jen `raise NotImplementedError`, konkrétní křivku dodají potomci.
 
-**DistortionBlock** (`blocks.py:423`):
+**DistortionBlock** (`blocks.py:489`):
 
 ```python
 return math.tanh(drive * x) / math.tanh(drive)
@@ -672,7 +694,7 @@ zajistí, že x = 1 dá zase přesně 1 (maximální hlasitost se nezmění).
 Příklad pro Drive 5: x = 0,2 dá tanh(1)/tanh(5) ≈ 0,76. Tichá místa vlny se hodně zesílí,
 hlasitá narazí na strop.
 
-**BitcrushBlock** (`blocks.py:440`):
+**BitcrushBlock** (`blocks.py:506`):
 
 ```python
 levels = 2 ** round(bits) / 2
@@ -683,7 +705,7 @@ Snížení bitové hloubky: vlna smí mít jen pár povolených úrovní, každ�
 na nejbližší. Z hladké vlny jsou schody, zní to rozbitě a digitálně. Bits 4: `levels` = 8 úrovní
 na každou stranu od nuly, takže povolené hodnoty jsou -1, -7/8, ..., 0, ..., 7/8, 1.
 
-#### Delay a Reverb (`blocks.py:456-489`)
+#### Delay a Reverb (`blocks.py:522-555`)
 
 Oba nejdřív sečtou hlasy (`Mix(flow, voices=1)`) a pak použijí hotový pyo efekt:
 
@@ -694,7 +716,7 @@ Oba nejdřív sečtou hlasy (`Mix(flow, voices=1)`) a pak použijí hotový pyo 
 - **Reverb** (`Freeverb`): dozvuk místnosti, hustá síť odrazů, které doznívají. `Size` = velikost
   místnosti (délka dozvuku), `Damping` = jak rychle v dozvuku mizí výšky.
 
-#### `CATALOG` (`blocks.py:493`)
+#### `CATALOG` (`blocks.py:559`)
 
 Seznam tříd bloků v pořadí, v jakém jsou v menu **Add block**. UI mezi poslední zdroj a první
 efekt vloží čáru (podle `IS_SOURCE`). Ukládání (`session.py`) z něj dělá slovník
@@ -744,11 +766,12 @@ Tady kód zvuk opravdu počítá sám, nejen skládá hotové efekty knihovny:
 
 | Kde | Co počítáme sami |
 |---|---|
-| `ShaperBlock._draw_curve`, `blocks.py:408` | přenosová křivka y = f(x) pro každý vzorek, počítaná v Pythonu do tabulky 4096 bodů |
-| `DistortionBlock.curve`, `blocks.py:434` | zkreslení funkcí tanh s normalizací, aby se nezměnila maximální hlasitost |
-| `BitcrushBlock.curve`, `blocks.py:451` | kvantování (zaokrouhlení) vzorku na 2^bits úrovní |
+| `ShaperBlock._draw_curve`, `blocks.py:474` | přenosová křivka y = f(x) pro každý vzorek, počítaná v Pythonu do tabulky 4096 bodů |
+| `DistortionBlock.curve`, `blocks.py:500` | zkreslení funkcí tanh s normalizací, aby se nezměnila maximální hlasitost |
+| `BitcrushBlock.curve`, `blocks.py:517` | kvantování (zaokrouhlení) vzorku na 2^bits úrovní |
 | `drop_curve`, `blocks.py:123` | exponenciální křivka poklesu výšky, upravená, aby končila přesně v 0 |
 | `SourceBlock.freq`, `_ratio`, `_amount` | výpočet frekvence každého hlasu: nota * 2^(oktáva + centy/1200) * (1 + amount * křivka) |
+| `PianoBlock`, `blocks.py:252` | aditivní struna: alikvoty f_n = n * f * sqrt(1 + B n²), hlasitost b^(n-1), doznívání Ring / n |
 | `SamplerBlock._build` | změna výšky vzorku přes rychlost přehrávání: dur = délka / (f / f_C4 * 2^(posun/12)) |
 | `FilterBlock.process` | vlastní modulace hraniční frekvence: Cutoff * (1 + Wobble * sin) * (1 + 8 * Envelope * obálka), zvlášť pro každou notu |
 | `SourceBlock.connect`, `Rack.changed` | vlastní směrování signálu: sčítání hlasů zdrojů se zachováním polyfonie, řetězení efektů |
