@@ -309,21 +309,18 @@ obraz[:, :, 0] = 1.0              # celý první barevný kanál na maximum
   ale tady se obraz nikdy nenačítá ani neukazuje přes opencv, takže je to všude konzistentně RGB.
 - Souřadnice: pole se indexuje `[řádek, sloupec]` = `[y, x]` a osa y jde **dolů** (řádek 0 je nahoře).
 
-### Vyhlazování („kus starého + kus nového“)
+### Doznívání („každý snímek kus ubrat“)
 
 Na víc místech (analýza, obraz) uvidíš něco jako:
 
 ```python
-# sirens/visual/features.py: průměr basů = 90 % starého + 10 % nového
-self.bass_average = 0.9 * self.bass_average + 0.1 * self.bass
-# podobný princip: beat po úderu hasne, každý snímek zůstane 85 % (BEAT_FALL)
+# sirens/visual/features.py: beat po úderu hasne, každý snímek zůstane 85 % (BEAT_FALL)
 self.beat *= BEAT_FALL
 ```
 
-Hodnota se nepřepne hned na novou, ale každý snímek se k ní kousek přiblíží. Výsledek je plynulý
-a nebliká. Čím větší první číslo, tím pomaleji reaguje. U beatu je to stejná myšlenka, jen bez
-nového kusu: po úderu se každý snímek vynásobí 0,85, takže hodnota plynule klesá k nule
-místo toho, aby zhasla naráz. Protože se to děje „za snímek“,
+Hodnota nezhasne naráz, ale každý snímek se vynásobí 0,85, takže plynule klesá k nule:
+1 -> 0,85 -> 0,72 -> 0,61 ... Výsledek je plynulý a nebliká. Čím blíž je číslo k 1,
+tím pomaleji to dozní. Podobně padá spektrum v analyzátoru (o 2,5 dB za úsek). Protože se to děje „za snímek“,
 rychlost závisí na tom, kolik snímků za sekundu běží (Sirens: 30).
 
 opencv (`cv2`) v Sirens kreslí do těchhle polí tvary (kruhy, čáry), rozmazává a podobně.

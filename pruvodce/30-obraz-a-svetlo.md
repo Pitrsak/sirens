@@ -207,13 +207,13 @@ Vlna tak začíná pořád ve stejné fázi a stojí na místě, stejně jako na
 | `spectrum` | 96 hodnot spektra rozložených logaritmicky 40 Hz – 12 kHz | 0..1 |
 | `time` | čas od spuštění v sekundách (součet `dt`) | s |
 
-### Logaritmické spektrum (features.py:31 a :41)
+### Logaritmické spektrum (features.py:32 a :42)
 
 Analyzátor má koše po 21,5 Hz, rovnoměrně. Ucho ale slyší **logaritmicky**: rozdíl 100 -> 200 Hz (oktáva) zní stejně velký jako 1000 -> 2000 Hz. Kdyby Ring kreslil koše rovnoměrně, basy by se nacpaly do pár bodů úplně vlevo a zbytek by byly výšky. Proto:
 
 ```python
-self.freqs = np.geomspace(40, 12000, SPECTRUM_POINTS)     # features.py:31
-bins = np.minimum(np.searchsorted(analyzer.freqs, self.freqs), len(analyzer.freqs) - 1)   # :41
+self.freqs = np.geomspace(40, 12000, SPECTRUM_POINTS)     # features.py:32
+bins = np.minimum(np.searchsorted(analyzer.freqs, self.freqs), len(analyzer.freqs) - 1)   # :42
 self.spectrum = np.clip((analyzer.spectrum[bins] + 60) / 60, 0, 1)
 ```
 
@@ -222,27 +222,29 @@ self.spectrum = np.clip((analyzer.spectrum[bins] + 60) / 60, 0, 1)
 - `np.minimum(..., len - 1)` je pojistka, aby index nevylezl za konec.
 - `np.clip(pole, 0, 1)` ořízne všechny hodnoty do 0..1.
 
-### Detekce úderu (`_detect_beat`, features.py:46)
+### Detekce úderu (`_detect_beat`, features.py:47)
 
-Tohle je naše vlastní zpracování signálu. Myšlenka: úder bubnu = basy náhle vyskočí výrazně nad to, na co jsme byli poslední dobou zvyklí.
+Tohle je naše vlastní zpracování signálu. Myšlenka: úder kopáku = pásmo 100–300 Hz náhle vyskočí oproti minulému snímku.
 
 ```python
-rising = self.bass > self.bass_average * BEAT_RISE + 0.05          # features.py:54
-if rising and self.time - self.last_beat > BEAT_GAP:
+self._detect_beat(analyzer.band(*PUNCH))     # v update(), PUNCH = (100, 300) Hz
+
+if punch - self.punch > BEAT_JUMP and self.time - self.last_beat > BEAT_GAP:   # features.py:60
     self.beat = 1.0
     self.last_beat = self.time
 else:
     self.beat *= BEAT_FALL
-self.bass_average = 0.9 * self.bass_average + 0.1 * self.bass      # features.py:61
+self.punch = punch
 ```
 
 Krok po kroku:
 
-1. **Klouzavý průměr** `bass_average`: každý snímek je to 90 % starého průměru + 10 % nové hodnoty. Takový průměr pomalu „dojíždí“ za basy a ignoruje krátké špičky (je to jednoduchý dolnopropustný filtr, odborně exponenciální klouzavý průměr).
-2. **Práh**: úder je, když jsou basy větší než `průměr * 1.25 + 0.05`. `BEAT_RISE = 1.25` znamená aspoň o 25 % víc. `+ 0.05` je pojistka pro skoro ticho: při průměru 0,01 by jinak stačil nepatrný výkyv na 0,013. Příklad: průměr 0,4, práh je 0,55. Basy skočí na 0,7, je to úder.
-3. **Pauza** `BEAT_GAP = 0.18` s: po úderu se dalších 0,18 s žádný nový nepočítá, jinak by jeden buben (basy jsou vysoko několik snímků po sobě) udělal sérii úderů.
-4. **Doznívání**: mimo úder se `beat` každý snímek vynásobí `BEAT_FALL = 0.85`, takže plynule klesá: 1 -> 0,85 -> 0,72 -> 0,61 -> ... po 10 snímcích (~0,33 s) je kolem 0,2. Vrstvy, které reagují na Beat, tak nebliknou na jeden snímek, ale „pulsují“.
-5. Průměr se aktualizuje až **po** porovnání, aby do sebe nezapočítal i ten úder, který právě testujeme.
+1. **Proč 100–300 Hz a ne celé basy:** v basech (20–250 Hz) hraje i basová linka a ta kopák zakryje, basy jsou pořád vysoko a úder v nich skoro není vidět. Náš kopák má ale Pitch drop: začne kolem 230 Hz a za ~60 ms spadne dolů. Jeho začátek („ťuk“) je tedy vidět právě ve 100–300 Hz.
+2. **Skok:** úder je, když je pásmo o víc než `BEAT_JUMP = 0.08` výš než v minulém snímku. Pásmo je 0..1 pro -60..0 dB, takže 0,08 je skok asi o 5 dB. Když analyzátor nemá nový úsek zvuku, hodnota je stejná jako minule, skok je 0 a úder nebude.
+3. **Změřeno** simulací přehrávání Sanctified bez okna (skutečný přehrávač, nástroje i analyzátor): chytí 253 z 336 kopáků (75 %). Starý způsob (basy o 25 % nad klouzavým průměrem) chytil 9. U The Background World 89 ze 190 (dřív 18). Pár „úderů navíc“ jsou začátky snaru nebo basových not, v obraze to nevadí.
+4. **Pauza** `BEAT_GAP = 0.18` s: po úderu se dalších 0,18 s žádný nový nepočítá, jinak by jeden kopák, který vyskočí ve dvou snímcích po sobě, udělal dva údery.
+5. **Doznívání**: mimo úder se `beat` každý snímek vynásobí `BEAT_FALL = 0.85`, takže plynule klesá: 1 -> 0,85 -> 0,72 -> 0,61 -> ... po 10 snímcích (~0,33 s) je kolem 0,2. Vrstvy, které reagují na Beat, tak nebliknou na jeden snímek, ale „pulsují“.
+6. `self.punch = punch` se uloží až **po** porovnání, jinak bychom porovnávali hodnotu samu se sebou.
 
 ---
 
@@ -439,8 +441,8 @@ Tohle je místo, kde kód **sám** počítá se signálem, a ne jen volá hotovo
 4. **Trigger osciloskopu** (`analyzer.py:91–104`): hledání průchodu nulou směrem nahoru.
 5. **Parabolická interpolace vrcholu** (`analyzer.py:110–126`): přesnější frekvence než rozlišení košů.
 6. **Síla pásem** (`analyzer.py:128–136`): výběr košů maskou, maximum, převod dB -> 0..1.
-7. **Logaritmické převzorkování spektra** (`features.py:31, 41`).
-8. **Detekce úderu** (`features.py:46–61`): klouzavý průměr, práh, minimální pauza, doznívání.
+7. **Logaritmické převzorkování spektra** (`features.py:32, 42`).
+8. **Detekce úderu** (`features.py:47–65`): skok v pásmu 100–300 Hz oproti minulému snímku, minimální pauza, doznívání.
 
 **Obrazový signál:**
 
@@ -491,7 +493,7 @@ Ne. Je to vlastní DFT podle definice. Předem si spočítám matice cos a sin p
 44 100 / 2048 = 21,5 Hz na koš. Delší úsek = jemnější rozlišení, ale pomalejší reakce. 2048 vzorků (~46 ms) je kompromis.
 
 **4. Jak funguje detekce beatu?**
-Sleduju klouzavý průměr basů (90 % starého + 10 % nového). Úder je, když basy vyskočí aspoň o 25 % (a o 0,05) nad průměr a od minulého úderu uběhlo aspoň 0,18 s. Pak je beat 1 a každý snímek se násobí 0,85, takže plynule dozní.
+Sleduju pásmo 100–300 Hz, kde je začátek kopáku (kopák s Pitch drop začíná kolem 230 Hz; v celých basech by ho zakryla basová linka). Úder je, když pásmo vyskočí oproti minulému snímku o víc než 0,08 (asi 5 dB) a od minulého úderu uběhlo aspoň 0,18 s. Pak je beat 1 a každý snímek se násobí 0,85, takže plynule dozní. Na Sanctified chytí 75 % kopáků (dřív s průměrem basů 3 %).
 
 **5. Jak vypadá obraz v paměti a proč float 0..1?**
 Numpy pole 360 x 640 x 3 (řádky, sloupce, R/G/B). Počítám ve `float32` 0..1, protože se dá násobit a sčítat bez přetečení. Na konci se ořízne na 0..1, vynásobí 255 a převede na `uint8`, to chce wx pro zobrazení.

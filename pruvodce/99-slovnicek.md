@@ -12,7 +12,7 @@ Abecedně. Podrobnější vysvětlení je v kapitole v závorce.
 
 **Atribut** — proměnná patřící objektu (`self.name`) nebo třídě (`NAME`). (01)
 
-**Beat (úder)** — chvíle, kdy basy prudce vyskočí nad svůj průměr. (30)
+**Beat (úder)** — chvíle, kdy pásmo 100–300 Hz (začátek kopáku) prudce vyskočí oproti minulému snímku. (30)
 
 **Blok** — jeden díl zvuku nástroje: zdroj (vyrábí zvuk) nebo efekt (upravuje ho). (10)
 
