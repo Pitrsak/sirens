@@ -9,6 +9,7 @@ use crate::{CHUNK, VOICES};
 use std::sync::Arc;
 
 const PATTERNS: &str = "ABCDEFGH";
+const MAX_BARS: usize = 512;
 const CENTER: f64 = std::f64::consts::FRAC_1_SQRT_2; // equal power to both speakers
 
 #[derive(Clone, Copy, PartialEq)]
@@ -22,18 +23,18 @@ pub enum Mode {
 }
 
 struct Track {
+    id: u32,
     instrument: Instrument,
     patterns: Vec<Pattern>,
     current: usize,
     arrangement: Vec<Option<(usize, i64)>>, // per bar: pattern and the tick inside it
     lanes: Vec<Lane>,
     muted: bool,
-    peak: f64,
 }
 
 struct Pending {
     ticks: i64,
-    track: usize,
+    track: u32,
     pitch: u8,
 }
 
@@ -41,6 +42,7 @@ pub struct Engine {
     sr: f64,
     voices: usize,
     tracks: Vec<Track>,
+    leaving: Vec<Instrument>, // removed tracks fading out
     tempo: f64,
     last_bar: i64,
     mode: Mode,
@@ -59,6 +61,7 @@ impl Engine {
             sr: sample_rate,
             voices: VOICES,
             tracks: Vec::new(),
+            leaving: Vec::new(),
             tempo: 110.0,
             last_bar: 1,
             mode: Mode::Song,
@@ -77,77 +80,67 @@ impl Engine {
         self.voices = voices.clamp(1, VOICES);
     }
 
+    /// Starts over with a song file.
     pub fn load(&mut self, json: &[u8]) -> Result<(), String> {
-        let file: SongFile = serde_json::from_slice(json).map_err(|e| e.to_string())?;
+        let file = serde_json::from_slice(json).map_err(|e| e.to_string())?;
         self.stop();
-        self.set_tempo(file.tempo);
-        let bars = file.bars.clamp(4.0, 512.0) as usize;
-        self.tracks = file.tracks.iter().take(MAX_TRACKS).map(|t| self.build(t, bars)).collect();
-        let used = |t: &Track| t.arrangement.iter().rposition(Option::is_some).map_or(0, |b| b + 1);
-        self.last_bar = self.tracks.iter().map(used).max().unwrap_or(0).max(1) as i64;
+        self.tracks.clear();
         self.position = 0;
+        self.update(file);
         Ok(())
     }
 
-    fn build(&self, file: &TrackFile, bars: usize) -> Track {
-        let mut instrument = Instrument::new(self.sr, self.voices);
-        let mut lanes = Vec::new();
-        for (label, value) in &file.instrument {
-            if let Some(i) = index_of(&params::INSTRUMENT, label) {
-                instrument.set(0, i, *value, true);
-            }
-        }
-        add_lanes(&mut lanes, 0, &params::INSTRUMENT, &file.automation);
-        for item in &file.blocks {
-            let Some(mut block) = Block::new(&item.block, self.sr) else { continue };
-            for (label, value) in &item.values {
-                if let Some(i) = index_of(block.params, label) {
-                    block.set(i, *value, true);
-                }
-            }
-            block.enabled = item.enabled;
-            add_lanes(&mut lanes, instrument.blocks.len() + 1, block.params, &item.automation);
-            instrument.blocks.push(block);
-        }
+    /// Changes the song to match `json` without interrupting what plays. Tracks and blocks
+    /// are matched by id; those in the engine but not in `json` go away.
+    pub fn sync(&mut self, json: &[u8]) -> Result<(), String> {
+        self.update(serde_json::from_slice(json).map_err(|e| e.to_string())?);
+        Ok(())
+    }
 
-        let patterns: Vec<Pattern> = PATTERNS
-            .chars()
-            .map(|c| Pattern::load(file.patterns.get(c.encode_utf8(&mut [0; 4]) as &str).unwrap_or(&Default::default())))
-            .collect();
-        let find = |name: &str| (name.len() == 1).then(|| PATTERNS.find(name)).flatten();
-        // Bars in a row with the same pattern play it on: its 2nd bar, 3rd bar, ...
-        let mut arrangement: Vec<Option<(usize, i64)>> = Vec::with_capacity(bars);
-        for bar in 0..bars {
-            let here = file.arrangement.get(&bar.to_string()).and_then(|n| find(n));
-            arrangement.push(here.map(|p| match arrangement.last() {
-                Some(Some((q, offset))) if *q == p => (p, (offset + TICKS_PER_BAR) % patterns[p].ticks),
-                _ => (p, 0),
-            }));
+    fn update(&mut self, file: SongFile) {
+        self.set_tempo(file.tempo);
+        let automating = self.playing && self.mode != Mode::Loop;
+        let mut old = std::mem::take(&mut self.tracks);
+        for (i, t) in file.tracks.iter().take(MAX_TRACKS).enumerate() {
+            let id = if t.id > 0 { t.id } else { i as u32 + 1 };
+            let mut track = match old.iter().position(|o| o.id == id) {
+                Some(at) => old.swap_remove(at),
+                None => Track::new(id, Instrument::new(self.sr, self.voices)),
+            };
+            track.update(t, self.sr, automating);
+            self.tracks.push(track);
         }
-        Track {
-            instrument,
-            current: find(&file.current).unwrap_or(0),
-            patterns,
-            arrangement,
-            lanes,
-            muted: file.muted,
-            peak: 0.0,
+        for mut track in old {
+            track.instrument.leave();
+            self.leaving.push(track.instrument);
         }
+        let bars = file.bars.clamp(4.0, MAX_BARS as f64) as usize;
+        let used = |t: &Track| t.arrangement.iter().take(bars).rposition(Option::is_some).map_or(0, |b| b + 1);
+        self.last_bar = self.tracks.iter().map(used).max().unwrap_or(0).max(1) as i64;
     }
 
     pub fn play(&mut self, mode: Mode, bar: i64) {
         self.stop();
         self.mode = mode;
-        self.start_bar = if (0..self.last_bar).contains(&bar) { bar } else { 0 };
-        self.tick = if mode == Mode::Loop { 0 } else { self.start_bar * TICKS_PER_BAR };
+        self.start_bar = bar;
+        self.tick = if mode == Mode::Loop { 0 } else { self.first_tick() };
         self.wait = 0.0;
         self.playing = true;
     }
 
+    /// Where the song starts, and starts again after its end.
+    pub fn set_start(&mut self, bar: i64) {
+        self.start_bar = bar;
+    }
+
+    fn first_tick(&self) -> i64 {
+        if (0..self.last_bar).contains(&self.start_bar) { self.start_bar * TICKS_PER_BAR } else { 0 }
+    }
+
     pub fn stop(&mut self) {
         self.playing = false;
-        for p in self.pending.drain(..) {
-            self.tracks[p.track].instrument.note_off(p.pitch);
+        for p in std::mem::take(&mut self.pending) {
+            self.note(p.track, p.pitch, 0);
         }
     }
 
@@ -172,15 +165,9 @@ impl Engine {
         self.master.set(volume.clamp(0.0, 1.0));
     }
 
-    pub fn set_muted(&mut self, track: usize, muted: bool) {
-        if let Some(t) = self.tracks.get_mut(track) {
-            t.muted = muted;
-        }
-    }
-
     /// Plays a note by hand; velocity 0 releases it.
-    pub fn note(&mut self, track: usize, pitch: u8, velocity: u8) {
-        if let Some(t) = self.tracks.get_mut(track) {
+    pub fn note(&mut self, track: u32, pitch: u8, velocity: u8) {
+        if let Some(t) = self.tracks.iter_mut().find(|t| t.id == track) {
             if velocity > 0 {
                 t.instrument.note_on(pitch, velocity);
             } else {
@@ -189,24 +176,15 @@ impl Engine {
         }
     }
 
-    pub fn set_param(&mut self, track: usize, owner: usize, param: usize, value: f64) {
-        if let Some(t) = self.tracks.get_mut(track) {
-            t.instrument.set(owner, param, value, false);
-        }
-    }
-
-    pub fn set_sample(&mut self, track: usize, block: usize, sample: Sample) {
-        if let Some(b) = self.tracks.get_mut(track).and_then(|t| t.instrument.blocks.get_mut(block)) {
+    pub fn set_sample(&mut self, track: u32, block: u32, sample: Sample) {
+        let track = self.tracks.iter_mut().find(|t| t.id == track);
+        if let Some(b) = track.and_then(|t| t.instrument.block(block)) {
             b.set_sample(Arc::new(sample));
         }
     }
 
-    /// Loudest sample of a track since the last call.
-    pub fn take_peak(&mut self, track: usize) -> f64 {
-        self.tracks.get_mut(track).map_or(0.0, |t| std::mem::take(&mut t.peak))
-    }
-
-    pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+    /// The next samples. `dry` is the sound before the master volume, for the graphs and visuals.
+    pub fn process(&mut self, left: &mut [f32], right: &mut [f32], dry: &mut [f32]) {
         let mut done = 0;
         while done < left.len() {
             let mut n = (left.len() - done).min(CHUNK);
@@ -220,12 +198,17 @@ impl Engine {
             }
             let mut mix = [0.0; CHUNK];
             for t in &mut self.tracks {
-                t.peak = t.peak.max(t.instrument.process(&mut mix[..n]));
+                t.instrument.process(&mut mix[..n]);
             }
+            self.leaving.retain_mut(|instrument| {
+                instrument.process(&mut mix[..n]);
+                !instrument.gone()
+            });
             for (i, x) in mix[..n].iter().enumerate() {
                 let y = ((x * self.master.next()).clamp(-1.0, 1.0) * CENTER) as f32;
                 left[done + i] = y;
                 right[done + i] = y;
+                dry[done + i] = *x as f32;
             }
             done += n;
         }
@@ -236,7 +219,7 @@ impl Engine {
             self.pending[i].ticks -= 1;
             if self.pending[i].ticks <= 0 {
                 let p = self.pending.swap_remove(i);
-                self.tracks[p.track].instrument.note_off(p.pitch);
+                self.note(p.track, p.pitch, 0);
             }
         }
 
@@ -248,11 +231,11 @@ impl Engine {
                 self.stop();
                 return;
             }
-            self.tick = self.start_bar * TICKS_PER_BAR;
+            self.tick = self.first_tick();
         }
 
         let (bar, tick) = (self.tick / TICKS_PER_BAR, self.tick % TICKS_PER_BAR);
-        for (index, t) in self.tracks.iter_mut().enumerate() {
+        for t in &mut self.tracks {
             let (pattern, at) = if self.mode == Mode::Loop {
                 (t.current, self.tick % t.patterns[t.current].ticks)
             } else {
@@ -260,7 +243,7 @@ impl Engine {
                     let value = lane.at(self.tick as f64 / TICKS_PER_BAR as f64);
                     t.instrument.set(lane.owner, lane.param, value, false);
                 }
-                match t.arrangement[bar as usize] {
+                match t.arrangement.get(bar as usize).copied().flatten() {
                     Some((pattern, offset)) => (pattern, offset + tick),
                     None => continue,
                 }
@@ -270,7 +253,7 @@ impl Engine {
             }
             for note in t.patterns[pattern].notes.iter().filter(|n| n.start == at) {
                 t.instrument.note_on(note.pitch, note.velocity);
-                self.pending.push(Pending { ticks: note.length, track: index, pitch: note.pitch });
+                self.pending.push(Pending { ticks: note.length, track: t.id, pitch: note.pitch });
             }
         }
         self.position = self.tick;
@@ -278,7 +261,95 @@ impl Engine {
     }
 }
 
-fn add_lanes(lanes: &mut Vec<Lane>, owner: usize, params: &[params::Param], file: &Lanes) {
+impl Track {
+    fn new(id: u32, instrument: Instrument) -> Self {
+        Track {
+            id,
+            instrument,
+            patterns: PATTERNS.chars().map(|_| Pattern::load(&Default::default())).collect(),
+            current: 0,
+            arrangement: Vec::new(),
+            lanes: Vec::new(),
+            muted: false,
+        }
+    }
+
+    /// `automating`: the timeline is moving sliders right now, leave those alone.
+    fn update(&mut self, file: &TrackFile, sr: f64, automating: bool) {
+        self.muted = file.muted;
+        if let Some(name) = &file.current {
+            self.current = pattern_index(name).unwrap_or(0);
+        }
+        if file.instrument.is_some() || file.blocks.is_some() {
+            self.update_sound(file, sr, automating);
+        }
+        if file.patterns.is_some() || file.arrangement.is_some() {
+            self.update_notes(file);
+        }
+    }
+
+    fn update_sound(&mut self, file: &TrackFile, sr: f64, automating: bool) {
+        self.lanes.clear();
+        let now = self.instrument.quiet();
+        add_lanes(&mut self.lanes, 0, &params::INSTRUMENT, &file.automation);
+        let (mut order, mut new) = (Vec::new(), Vec::new());
+        for (i, item) in file.blocks.iter().flatten().enumerate() {
+            let id = if item.id > 0 { item.id } else { i as u32 + 1 };
+            // A block switched on again starts fresh, without echoes from before.
+            if !self.instrument.keeps(id, item.enabled) {
+                let Some(mut block) = Block::new(id, &item.block, sr) else { continue };
+                for (label, value) in &item.values {
+                    if let Some(p) = index_of(block.params, label) {
+                        block.set(p, *value, true);
+                    }
+                }
+                if let Some(sample) = self.instrument.block(id).and_then(|b| b.sample()) {
+                    block.set_sample(sample);
+                }
+                add_lanes(&mut self.lanes, id, block.params, &item.automation);
+                new.push(block);
+            } else if let Some(block) = self.instrument.block(id) {
+                add_lanes(&mut self.lanes, id, block.params, &item.automation);
+                for (label, value) in &item.values {
+                    let Some(p) = index_of(block.params, label) else { continue };
+                    if !(automating && self.lanes.iter().any(|l| l.owner == id && l.param == p)) {
+                        block.set(p, *value, now);
+                    }
+                }
+            }
+            order.push((id, item.enabled));
+        }
+        for (label, value) in file.instrument.iter().flatten() {
+            let Some(p) = index_of(&params::INSTRUMENT, label) else { continue };
+            if !(automating && self.lanes.iter().any(|l| l.owner == 0 && l.param == p)) {
+                self.instrument.set(0, p, *value, now);
+            }
+        }
+        self.instrument.rewire(order, new);
+    }
+
+    fn update_notes(&mut self, file: &TrackFile) {
+        let empty = Default::default();
+        let find = |c: char| file.patterns.as_ref()?.get(c.encode_utf8(&mut [0; 4]) as &str);
+        self.patterns = PATTERNS.chars().map(|c| Pattern::load(find(c).unwrap_or(&empty))).collect();
+        // Bars in a row with the same pattern play it on: its 2nd bar, 3rd bar, ...
+        self.arrangement.clear();
+        let Some(file) = &file.arrangement else { return };
+        for bar in 0..MAX_BARS {
+            let here = file.get(&bar.to_string()).and_then(|name| pattern_index(name));
+            self.arrangement.push(here.map(|p| match self.arrangement.last() {
+                Some(Some((q, offset))) if *q == p => (p, (offset + TICKS_PER_BAR) % self.patterns[p].ticks),
+                _ => (p, 0),
+            }));
+        }
+    }
+}
+
+fn pattern_index(name: &str) -> Option<usize> {
+    if name.len() == 1 { PATTERNS.find(name) } else { None }
+}
+
+fn add_lanes(lanes: &mut Vec<Lane>, owner: u32, params: &[params::Param], file: &Lanes) {
     for (label, points) in file {
         let mut points: Vec<(f64, f64)> =
             points.iter().filter_map(|(bar, v)| Some((bar.parse().ok()?, *v))).collect();

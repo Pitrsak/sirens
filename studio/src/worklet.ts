@@ -1,6 +1,6 @@
 /** Runs the engine on the browser's audio thread. */
 
-import { Engine, Mode } from "./engine";
+import { Engine } from "./engine";
 import type { Command, Status } from "./messages";
 
 declare const sampleRate: number;
@@ -9,11 +9,9 @@ declare class AudioWorkletProcessor {
   readonly port: MessagePort;
 }
 
-const TRACKS = 8;
-
 class Sirens extends AudioWorkletProcessor {
   private engine: Engine;
-  private blocks = 0;
+  private chunks = 0;
   private readonly every = Math.round(sampleRate / 128 / 30);
 
   constructor(options: { processorOptions: { wasm: ArrayBuffer } }) {
@@ -23,41 +21,40 @@ class Sirens extends AudioWorkletProcessor {
   }
 
   private handle(command: Command) {
-    const { api } = this.engine;
+    const { engine } = this;
     switch (command.type) {
-      case "load":
-        this.engine.load(command.json);
+      case "sync":
+        engine.sync(command.json);
+        break;
+      case "sample":
+        engine.setSample(command.sample);
         break;
       case "play":
-        api.play(Mode.Song, command.bar);
+        engine.api.play(command.mode, command.bar);
+        break;
+      case "start":
+        engine.api.set_start(command.bar);
         break;
       case "stop":
-        api.stop();
+        engine.api.stop();
         break;
       case "note":
-        api.note(command.track, command.pitch, command.velocity);
-        break;
-      case "mute":
-        api.set_muted(command.track, command.muted ? 1 : 0);
+        engine.api.note(command.track, command.pitch, command.velocity);
         break;
       case "volume":
-        api.set_master(command.value);
+        engine.api.set_master(command.value);
         break;
     }
   }
 
-  process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
-    const [left, right] = this.engine.process();
-    outputs[0][0].set(left);
-    outputs[0][1]?.set(right);
-    if (++this.blocks % this.every === 0) {
+  process(_inputs: Float32Array[][], [speakers, analysis]: Float32Array[][]): boolean {
+    const [left, right, dry] = this.engine.process();
+    speakers[0].set(left);
+    speakers[1]?.set(right);
+    analysis[0].set(dry);
+    if (++this.chunks % this.every === 0) {
       const { api } = this.engine;
-      const status: Status = {
-        playing: api.playing() === 1,
-        tick: api.position(),
-        peaks: Array.from({ length: TRACKS }, (_, track) => api.take_peak(track)),
-      };
-      this.port.postMessage(status);
+      this.port.postMessage({ playing: api.playing() === 1, tick: api.position() } satisfies Status);
     }
     return true;
   }

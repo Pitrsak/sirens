@@ -11,10 +11,10 @@ fn load(json: &str) -> Engine {
 /// Renders in pieces of `size` samples.
 fn render(e: &mut Engine, samples: usize, size: usize) -> Vec<f32> {
     let mut out = vec![0.0; samples];
-    let mut right = vec![0.0; size];
+    let (mut right, mut dry) = (vec![0.0; size], vec![0.0; size]);
     for piece in out.chunks_mut(size) {
         let n = piece.len();
-        e.process(piece, &mut right[..n]);
+        e.process(piece, &mut right[..n], &mut dry[..n]);
     }
     out
 }
@@ -110,11 +110,11 @@ fn once_stops_and_song_repeats() {
 fn a_ninth_note_replaces_the_oldest() {
     let mut e = load(&song(OSC, "[]"));
     for pitch in 60..69 {
-        e.note(0, pitch, 100);
+        e.note(1, pitch, 100);
     }
     assert!(peak(&render(&mut e, 4800, 128)) > 0.01);
     for pitch in 60..69 {
-        e.note(0, pitch, 0);
+        e.note(1, pitch, 0);
     }
     assert_eq!(peak(&render(&mut e, 9600, 128)[4800..]), 0.0);
 }
@@ -140,6 +140,61 @@ fn odd_files_do_not_crash() {
 #[test]
 fn a_block_with_a_missing_note_list_uses_default_settings() {
     let mut e = load(r#"{"tracks":[{"blocks":[{"block":"Oscillator"}]}]}"#);
-    e.note(0, 60, 100);
+    e.note(1, 60, 100);
     assert!(peak(&render(&mut e, 4800, 128)) > 0.01);
+}
+
+/// The largest step between neighbouring samples.
+fn jump(x: &[f32]) -> f32 {
+    x.windows(2).fold(0.0, |m, w| m.max((w[1] - w[0]).abs()))
+}
+
+fn live(blocks: &str) -> String {
+    format!(r#"{{"tracks":[{{"id":7,"instrument":{{"Sustain":1}},"blocks":[{blocks}]}}]}}"#)
+}
+
+#[test]
+fn edits_do_not_interrupt_or_click() {
+    let osc = r#"{"id":3,"block":"Oscillator","values":{"Wave":0,"Brightness":0}}"#;
+    let filter = r#"{"id":4,"block":"Filter","values":{"Mode":2,"Cutoff":9000}}"#;
+    let mut e = Engine::new(SR);
+    e.sync(live(osc).as_bytes()).unwrap();
+    e.note(7, 69, 100);
+    let before = render(&mut e, 24000, 128);
+    let usual = jump(&before[12000..]);
+
+    // an effect is added, the source moves below it, and it is switched off again
+    for blocks in [
+        format!("{osc},{filter}"),
+        format!("{filter},{osc}"),
+        format!("{filter},{}", osc.replace(r#""id":3"#, r#""id":3,"enabled":false"#)),
+    ] {
+        e.sync(live(&blocks).as_bytes()).unwrap();
+        let x = render(&mut e, 12000, 128);
+        assert!(jump(&x) < 2.0 * usual, "clicked: {} > {usual}", jump(&x));
+    }
+    assert_eq!(peak(&render(&mut e, 4800, 128)), 0.0, "switched off but sounding");
+
+    // the held note is still there when the source comes back
+    e.sync(live(osc).as_bytes()).unwrap();
+    assert!(peak(&render(&mut e, 4800, 128)) > 0.05);
+    // a removed track fades out
+    e.sync(b"{}").unwrap();
+    let x = render(&mut e, 4800, 128);
+    assert!(jump(&x) < 2.0 * usual);
+    assert_eq!(peak(&x[2400..]), 0.0);
+}
+
+#[test]
+fn a_change_of_notes_keeps_playing_and_leaves_the_sound_alone() {
+    let mut e = load(&song(OSC, "[[0,60,16]]"));
+    e.play(Mode::Loop, 0);
+    render(&mut e, 48000, 128);
+    let tick = e.position();
+    // no sound in the update: the oscillator must survive
+    e.sync(br#"{"tempo":120,"tracks":[{"patterns":{"A":{"notes":[[8,72,8]]}}}]}"#).unwrap();
+    assert!(e.playing() && e.position() == tick);
+    render(&mut e, 4800, 128);
+    assert!(peak(&render(&mut e, 24000, 128)) > 0.01);
+    assert!(e.position() > tick);
 }

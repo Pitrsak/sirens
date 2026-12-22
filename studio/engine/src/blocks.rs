@@ -205,6 +205,7 @@ enum Kind {
 }
 
 pub struct Block {
+    pub id: u32,
     pub enabled: bool,
     pub params: &'static [Param],
     values: Vec<Smooth>,
@@ -216,7 +217,7 @@ pub struct Block {
 
 impl Block {
     /// A block by its name in the song file, with default settings.
-    pub fn new(name: &str, sr: f64) -> Option<Block> {
+    pub fn new(id: u32, name: &str, sr: f64) -> Option<Block> {
         let ms = |t: f64| (t * sr / 1000.0) as usize;
         let mut pitched = false;
         let (params, kind): (&'static [Param], Kind) = match name {
@@ -272,6 +273,7 @@ impl Block {
             _ => return None,
         };
         let mut block = Block {
+            id,
             enabled: true,
             params,
             values: params.iter().map(|p| Smooth::new(p.default, SMOOTH, sr)).collect(),
@@ -300,6 +302,13 @@ impl Block {
         if let Kind::Sampler { sample, step, .. } = &mut self.kind {
             *sample = Some(new);
             *step = [0.0; VOICES];
+        }
+    }
+
+    pub fn sample(&self) -> Option<Arc<Sample>> {
+        match &self.kind {
+            Kind::Sampler { sample, .. } => sample.clone(),
+            _ => None,
         }
     }
 

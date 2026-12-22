@@ -1,33 +1,28 @@
 /** Worker: renders a whole song to a 24-bit stereo WAV, faster than it plays. */
 
-import { CHUNK, Engine, Mode } from "./engine";
+import { CHUNK, Engine, Mode, type Sample } from "./engine";
 
 export interface ExportJob {
   wasm: ArrayBuffer;
   json: Uint8Array;
-  muted: boolean[];
+  samples: Sample[];
   volume: number;
 }
-export type ExportResult = { wav: Blob; seconds: number; took: number } | { error: string };
+/** Seconds done so far, then the file. */
+export type ExportMessage = number | Blob;
 
 const RATE = 44100;
-const TAIL = 3; // seconds for the last notes to fade
+export const TAIL = 3; // seconds for the last notes to fade
 
-self.onmessage = (event: MessageEvent<ExportJob>) => {
-  let result: ExportResult;
-  try {
-    result = render(event.data);
-  } catch (error) {
-    result = { error: String(error) };
-  }
-  self.postMessage(result);
-};
+// The page imports TAIL from here too; there is no job to wait for then.
+if (typeof document === "undefined") {
+  self.onmessage = ({ data }: MessageEvent<ExportJob>) => self.postMessage(render(data));
+}
 
-function render({ wasm, json, muted, volume }: ExportJob): ExportResult {
-  const started = performance.now();
+function render({ wasm, json, samples, volume }: ExportJob): Blob {
   const engine = new Engine(wasm, RATE);
-  if (!engine.load(json)) return { error: "This is not a song file." };
-  muted.forEach((m, track) => engine.api.set_muted(track, m ? 1 : 0));
+  engine.load(json);
+  samples.forEach((sample) => engine.setSample(sample));
   engine.api.set_master(volume);
   // let the volume settle before the first note
   for (let i = 0; i < RATE * 0.1; i += CHUNK) engine.process();
@@ -44,6 +39,7 @@ function render({ wasm, json, muted, volume }: ExportJob): ExportResult {
       part = new Uint8Array(CHUNK * 1024 * 6);
       parts.push(part);
       at = 0;
+      self.postMessage(frames / RATE);
     }
     for (let i = 0; i < CHUNK; i++) {
       for (const channel of [left, right]) {
@@ -57,8 +53,7 @@ function render({ wasm, json, muted, volume }: ExportJob): ExportResult {
     if (!engine.api.playing()) tail -= CHUNK;
   }
   parts[parts.length - 1] = part.slice(0, at);
-  const wav = new Blob([header(frames), ...parts], { type: "audio/wav" });
-  return { wav, seconds: frames / RATE, took: (performance.now() - started) / 1000 };
+  return new Blob([header(frames), ...parts], { type: "audio/wav" });
 }
 
 function header(frames: number): ArrayBuffer {

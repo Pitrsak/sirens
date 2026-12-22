@@ -30,18 +30,18 @@ fn main() {
 
     let started = Instant::now();
     let mut samples = vec![0f32; (option("--warmup").unwrap_or(0.0) * rate) as usize];
-    let mut other = samples.clone();
-    engine.process(&mut samples, &mut other);
+    let (mut other, mut dry) = (samples.clone(), samples.clone());
+    engine.process(&mut samples, &mut other, &mut dry);
     engine.play(Mode::Once, 0);
     let mut left = option("--seconds").map(|s| (s * rate) as usize);
     let mut tail = (3.0 * rate) as usize;
-    let (mut l, mut r) = ([0f32; 128], [0f32; 128]);
+    let (mut l, mut r, mut dry) = ([0f32; 128], [0f32; 128], [0f32; 128]);
     loop {
         let n = left.unwrap_or(128).min(128);
         if n == 0 || (left.is_none() && tail == 0) {
             break;
         }
-        engine.process(&mut l[..n], &mut r[..n]);
+        engine.process(&mut l[..n], &mut r[..n], &mut dry[..n]);
         samples.extend_from_slice(&l[..n]);
         if let Some(left) = &mut left {
             *left -= n;

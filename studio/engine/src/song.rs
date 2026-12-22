@@ -23,35 +23,29 @@ impl Default for SongFile {
     }
 }
 
-#[derive(Deserialize)]
+/// One track. In an update (see `Engine::sync`) the sound and the notes are optional:
+/// what is missing stays as it is.
+#[derive(Deserialize, Default)]
 #[serde(default)]
 pub struct TrackFile {
+    /// Tells tracks apart between updates. Files have none: they count from 1.
+    pub id: u32,
     pub muted: bool,
-    pub current: String,
-    pub instrument: HashMap<String, f64>,
+    pub current: Option<String>,
+    // sound
+    pub instrument: Option<HashMap<String, f64>>,
     pub automation: Lanes,
-    pub blocks: Vec<BlockFile>,
-    pub patterns: HashMap<String, PatternFile>,
-    pub arrangement: HashMap<String, String>,
-}
-
-impl Default for TrackFile {
-    fn default() -> Self {
-        TrackFile {
-            muted: false,
-            current: "A".into(),
-            instrument: HashMap::new(),
-            automation: HashMap::new(),
-            blocks: Vec::new(),
-            patterns: HashMap::new(),
-            arrangement: HashMap::new(),
-        }
-    }
+    pub blocks: Option<Vec<BlockFile>>,
+    // notes
+    pub patterns: Option<HashMap<String, PatternFile>>,
+    pub arrangement: Option<HashMap<String, String>>,
 }
 
 #[derive(Deserialize)]
 #[serde(default)]
 pub struct BlockFile {
+    /// Like the track id; never 0, that is the instrument itself.
+    pub id: u32,
     pub block: String,
     pub values: HashMap<String, f64>,
     pub enabled: bool,
@@ -60,7 +54,13 @@ pub struct BlockFile {
 
 impl Default for BlockFile {
     fn default() -> Self {
-        BlockFile { block: String::new(), values: HashMap::new(), enabled: true, automation: HashMap::new() }
+        BlockFile {
+            id: 0,
+            block: String::new(),
+            values: HashMap::new(),
+            enabled: true,
+            automation: HashMap::new(),
+        }
     }
 }
 
@@ -108,8 +108,8 @@ impl Pattern {
 
 /// Automation of one slider: (bar, value) points in time order.
 pub struct Lane {
-    /// 0 = the instrument itself, 1 = its first block, ...
-    pub owner: usize,
+    /// 0 = the instrument itself, otherwise a block id.
+    pub owner: u32,
     pub param: usize,
     pub points: Vec<(f64, f64)>,
 }
