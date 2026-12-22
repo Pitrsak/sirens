@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%23121212'/><path d='M2 8q2-7 4 0t4 0 4 0' fill='none' stroke='white' stroke-width='1.5'/></svg>" />
+    <title>Sirens</title>
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <header>
+      <h1>Sirens</h1>
+      <select id="songs" aria-label="Song"></select>
+      <button id="open">Open file</button>
+      <input id="file" type="file" accept=".json,application/json" hidden />
+      <span class="gap"></span>
+      <label class="volume">Volume <input id="volume" type="range" min="0" max="1" step="0.01" value="0.5" /></label>
+      <button id="export">Export WAV</button>
+    </header>
+
+    <canvas id="scope" aria-hidden="true"></canvas>
+
+    <section class="transport">
+      <button id="play" class="primary">Play</button>
+      <output id="time">0:00</output>
+      <span id="info"></span>
+      <span id="message" role="status"></span>
+    </section>
+
+    <section id="tracks" aria-label="Tracks"><div id="playhead"></div></section>
+
+    <section class="play-area">
+      <p id="hint"></p>
+      <div id="piano" aria-label="Piano"></div>
+    </section>
+  </body>
+</html>
