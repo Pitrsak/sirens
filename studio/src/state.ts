@@ -2,7 +2,11 @@
 
 import { Mode } from "./engine";
 import type { Audio } from "./audio";
-import { newTrack, readSong, type Sound, type Song, type Track } from "./song";
+import type { Status } from "./messages";
+import { TICKS_PER_BAR, newTrack, readSong, type Sound, type Song, type Track } from "./song";
+
+/** The owner of automation of the mixer; 0 = the envelope, otherwise a block id. */
+export const MIXER = -1;
 
 class App {
   song: Song = readSong({ tracks: [newTrack("Track 1")] });
@@ -12,11 +16,13 @@ class App {
 
   mode: "Loop" | "Song" = "Loop";
   playing = false;
-  /** Where the player is, 48 ticks per bar. */
+  /** Where the player is, 48 ticks per bar; below 0 while it counts in. */
   tick = 0;
   startBar = 0;
+  /** The last report of the engine: how loud the tracks and the output are, what the limiter does. */
+  meters: Pick<Status, "levels" | "output" | "reduction"> = { levels: new Float32Array(0), output: 0, reduction: 1 };
 
-  /** The automation shown in the timeline: 0 = the envelope, otherwise a block id. */
+  /** The automation shown in the timeline. */
   lane: { owner: number; label: string } | null = null;
   clipboard: { name: string; sound: Sound } | null = null;
 
@@ -24,6 +30,8 @@ class App {
   version = 0;
   /** Rebuilds the panels from the song. */
   refresh: () => void = () => {};
+  /** The player is about to stop. */
+  onstop: () => void = () => {};
   private syncing = false;
 
   /** Call after every change of the song. */
@@ -58,9 +66,25 @@ class App {
     this.tick = 0;
   }
 
+  /** Loops the patterns after `bars` bars of clicks. */
+  countIn(bars: number) {
+    if (this.playing) this.stop();
+    this.mode = "Loop";
+    this.audio?.wake();
+    this.audio?.send({ type: "countIn", bars });
+    this.playing = this.audio !== null;
+    this.tick = -bars * TICKS_PER_BAR;
+  }
+
   stop() {
+    this.onstop();
     this.audio?.send({ type: "stop" });
     this.playing = false;
+  }
+
+  setVolume(value: number) {
+    this.volume = value;
+    this.audio?.send({ type: "volume", value });
   }
 
   setStart(bar: number) {

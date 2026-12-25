@@ -10,6 +10,7 @@ pub mod blocks;
 pub mod dsp;
 pub mod engine;
 pub mod instrument;
+pub mod mixer;
 pub mod params;
 pub mod song;
 #[cfg(target_arch = "wasm32")]

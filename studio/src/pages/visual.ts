@@ -2,11 +2,12 @@
 
 import type { Analyzer } from "../analyzer";
 import { LAYERS, kindOf } from "../catalog";
-import { HEIGHT, Painter, WIDTH } from "../painter";
-import { newLayer } from "../song";
+import { Painter } from "../painter";
+import { SCENE_NAMES, scene, surprise } from "../scenes";
+import { newLayer, type Layer } from "../song";
 import { stackEditor } from "../stack";
 import { app } from "../state";
-import { Sidebar, caption, h } from "../ui";
+import { Sidebar, caption, h, popupMenu } from "../ui";
 
 export function visualPage() {
   const canvas = h("canvas");
@@ -14,10 +15,23 @@ export function visualPage() {
   const stage = h("div", { class: "stage" }, canvas);
   const panel = new Sidebar((p) => {
     p.group("Visual");
-    p.button("Fullscreen", () => void openFullscreen());
+    const [, scenes] = p.buttons(
+      ["Fullscreen", () => void openFullscreen()],
+      ["Scenes", () => popupMenu(scenes, SCENE_NAMES, (name) => show(scene(name)))],
+      ["Surprise me", () => show(surprise())],
+    );
   });
+  const size = h("span");
+  painter.onsize = (width, height) => (size.textContent = `${width} x ${height}`);
   const el = h("main", {}, h("div", { class: "content" }, h("div", { class: "frame" },
-    h("header", {}, caption("Visual"), h("span", {}, `${WIDTH} x ${HEIGHT}`)), stage)), panel.el);
+    h("header", {}, caption("Visual"), size), stage)), panel.el);
+
+  /** Other layers instead of the present ones. Undo brings them back. */
+  function show(layers: Layer[]) {
+    app.song.visual = layers;
+    app.version++;
+    refresh();
+  }
 
   /** On a second screen (projector) if there is one. iPhones have no real fullscreen: there it covers the page. */
   async function openFullscreen() {
@@ -52,8 +66,8 @@ export function visualPage() {
       kind: (layer) => kindOf(LAYERS, layer.layer),
       add: newLayer,
       addLabel: "Add layer",
-      emptyHint: "Empty: the picture is black. Add shapes (Ring, Wave, Bars, ...) and effects below them. " +
-        "Put Feedback at the top for trails.",
+      emptyHint: "Empty: the picture is black. Pick one of the Scenes, or add something that draws (Flow, Ink, Swarm, ...) " +
+        "and effects below it. Put Feedback at the top for trails.",
       changed: () => app.version++,
       rebuilt: () => {
         app.version++;

@@ -10,9 +10,15 @@ interface Exports {
   output(channel: number): number;
   process(n: number): void;
   play(mode: number, bar: number): void;
+  count_in(bars: number): void;
+  set_click(on: number): void;
   stop(): void;
   playing(): number;
   position(): number;
+  latency(): number;
+  levels(count: number): number;
+  output_level(): number;
+  reduction(): number;
   set_start(bar: number): void;
   note(track: number, pitch: number, velocity: number): void;
   set_master(volume: number): void;
@@ -56,6 +62,12 @@ export class Engine {
 
   setSample({ track, block, data, rate }: Sample) {
     this.api.set_sample(track, block, this.put(data), data.length, rate);
+  }
+
+  /** The loudest sample of each track since the last call. */
+  levels(count: number): Float32Array {
+    const ptr = this.api.levels(count);
+    return new Float32Array(this.api.memory.buffer, ptr, count).slice();
   }
 
   /** The next 128 samples: left, right, and mono before the master volume. Valid until the next call. */

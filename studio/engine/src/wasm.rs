@@ -7,6 +7,7 @@ use crate::blocks::Sample;
 use crate::{Engine, Mode, CHUNK};
 
 static mut ENGINE: Option<Engine> = None;
+static mut LEVELS: Vec<f32> = Vec::new();
 static mut OUT: [[f32; CHUNK]; 3] = [[0.0; CHUNK]; 3]; // left, right, dry
 
 fn engine() -> &'static mut Engine {
@@ -76,6 +77,18 @@ pub extern "C" fn play(mode: i32, bar: i32) {
     engine().play(mode, bar as i64);
 }
 
+/// Loops the patterns after `bars` bars of clicks.
+#[no_mangle]
+pub extern "C" fn count_in(bars: i32) {
+    engine().count_in(bars as i64);
+}
+
+/// A click on every beat while playing: 1 = on.
+#[no_mangle]
+pub extern "C" fn set_click(on: i32) {
+    engine().set_click(on != 0);
+}
+
 #[no_mangle]
 pub extern "C" fn stop() {
     engine().stop();
@@ -87,8 +100,35 @@ pub extern "C" fn playing() -> i32 {
 }
 
 #[no_mangle]
-pub extern "C" fn position() -> i32 {
-    engine().position() as i32
+pub extern "C" fn position() -> f64 {
+    engine().position()
+}
+
+/// How many samples later the sound comes out.
+#[no_mangle]
+pub extern "C" fn latency() -> usize {
+    Engine::LATENCY
+}
+
+/// The loudest sample of each of `count` tracks since the last call, as f32 values.
+#[no_mangle]
+pub extern "C" fn levels(count: usize) -> *const f32 {
+    let levels = unsafe { &mut *std::ptr::addr_of_mut!(LEVELS) };
+    levels.clear();
+    levels.extend((0..count).map(|i| engine().take_level(i) as f32));
+    levels.as_ptr()
+}
+
+/// The loudest sample that went to the speakers since the last call.
+#[no_mangle]
+pub extern "C" fn output_level() -> f64 {
+    engine().take_output()
+}
+
+/// How far the limiter turned the sound down since the last call: 1 = not at all.
+#[no_mangle]
+pub extern "C" fn reduction() -> f64 {
+    engine().take_reduction()
 }
 
 #[no_mangle]

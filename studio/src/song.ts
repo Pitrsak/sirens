@@ -1,6 +1,6 @@
 /** The song as data. It is exactly what gets saved, in the same format as the Python app. */
 
-import { BLOCKS, INSTRUMENT, LAYERS, LIGHT, defaults, kindOf, type Kind, type Param } from "./catalog";
+import { BLOCKS, DUCK, INSTRUMENT, LAYERS, LIGHT, MIX, defaults, kindOf, type Kind, type Param } from "./catalog";
 
 export type Values = Record<string, number>;
 /** slider -> bar -> value */
@@ -17,6 +17,8 @@ export interface Block {
   automation: Lanes;
 }
 export interface Pattern {
+  /** Shown instead of its letters when not empty. */
+  name: string;
   bars: number;
   grid: number;
   notes: Note[];
@@ -26,10 +28,19 @@ export interface Sound {
   automation: Lanes;
   blocks: Block[];
 }
+/** The channel of a track in the mixer. */
+export interface Mix {
+  values: Values;
+  automation: Lanes;
+  solo: boolean;
+  /** The id of the track whose notes turn this one down; 0 = none. In files its number, from 1. */
+  duck_by: number;
+}
 export interface Track extends Sound {
   id: number;
   name: string;
   muted: boolean;
+  mix: Mix;
   current: string;
   view_low: number;
   patterns: Record<string, Pattern>;
@@ -52,10 +63,14 @@ export interface Song {
 export const TICKS_PER_BAR = 48;
 export const BEATS_PER_BAR = 4;
 export const GRIDS = [16, 12, 24, 48];
-export const PATTERN_NAMES = [..."ABCDEFGH"];
-export const MAX_TRACKS = 8;
+export const PATTERN_BARS = [1, 2, 4, 8, 16];
 export const MIN_BARS = 4;
 export const MAX_BARS = 512;
+/** How many pitches the pattern editor shows. */
+export const VIEW_ROWS = 24;
+/** At 1 bpm. */
+const TICKS_PER_SECOND = TICKS_PER_BAR / BEATS_PER_BAR / 60;
+export const ticksPerSecond = (song: Song) => song.tempo * TICKS_PER_SECOND;
 
 const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 export const noteName = (note: number) => `${NOTE_NAMES[note % 12]}${Math.floor(note / 12) - 1}`;
@@ -70,12 +85,43 @@ export const newBlock = (name: string): Block => ({
 export const newLayer = (name: string): Layer => ({
   id: newId(), layer: name, values: defaults(kindOf(LAYERS, name).params), enabled: true,
 });
-export const newPattern = (bars = 1, grid = 16): Pattern => ({ bars, grid, notes: [] });
+export const newPattern = (bars = 1, grid = 16): Pattern => ({ name: "", bars, grid, notes: [] });
 export const newTrack = (name: string): Track => ({
   id: newId(), name, muted: false, current: "A", view_low: 48,
+  mix: { values: defaults([...MIX, ...DUCK]), automation: {}, solo: false, duck_by: 0 },
   instrument: defaults(INSTRUMENT), automation: {}, blocks: [],
-  patterns: Object.fromEntries(PATTERN_NAMES.map((n) => [n, newPattern()])), arrangement: {},
+  patterns: { A: newPattern() }, arrangement: {},
 });
+
+// --- patterns: A to Z, then AA, AB, ... ---
+
+const isLetters = (v: unknown): v is string => typeof v === "string" && /^[A-Z]{1,3}$/.test(v);
+
+export const patternIds = (track: Track) =>
+  Object.keys(track.patterns).sort((a, b) => a.length - b.length || (a < b ? -1 : 1));
+
+export const patternLabel = (track: Track, id: string) => track.patterns[id]?.name || id;
+
+const letters = (n: number): string => (n < 26 ? "" : letters(Math.floor(n / 26) - 1)) + String.fromCharCode(65 + (n % 26));
+
+/** Adds a pattern under the first free letters and starts editing it. */
+export function addPattern(track: Track, pattern: Pattern) {
+  let n = 0;
+  while (track.patterns[letters(n)]) n++;
+  track.current = letters(n);
+  track.patterns[track.current] = pattern;
+}
+
+/** Removes the pattern being edited, also from the timeline. */
+export function removePattern(track: Track) {
+  const ids = patternIds(track);
+  const at = ids.indexOf(track.current);
+  delete track.patterns[track.current];
+  for (const [bar, id] of Object.entries(track.arrangement)) if (id === track.current) delete track.arrangement[bar];
+  track.current = ids[at + 1] ?? ids[at - 1];
+}
+
+export const audible = (song: Song, track: Track) => (song.tracks.some((t) => t.mix.solo) ? track.mix.solo : !track.muted);
 
 // --- reading files: anything missing or odd becomes a default ---
 
@@ -123,9 +169,10 @@ export function readSound(raw: Raw): Sound {
 function readPattern(raw: unknown): Pattern {
   const item = object(raw);
   const pattern = newPattern(
-    [1, 2, 4].includes(item.bars as number) ? (item.bars as number) : 1,
+    PATTERN_BARS.includes(item.bars as number) ? (item.bars as number) : 1,
     GRIDS.includes(item.grid as number) ? (item.grid as number) : 16,
   );
+  if (typeof item.name === "string") pattern.name = item.name;
   const steps = stepsOf(pattern);
   for (const n of Array.isArray(item.notes) ? item.notes : []) {
     if (!Array.isArray(n) || n.length < 3 || !(n[0] >= 0 && n[0] < steps)) continue;
@@ -137,26 +184,39 @@ function readPattern(raw: unknown): Pattern {
 }
 
 function readTrack(raw: Raw, index: number): Track {
-  const patterns = object(raw.patterns);
-  const isPattern = (name: unknown): name is string => PATTERN_NAMES.includes(name as string);
+  const arrangement = Object.entries(object(raw.arrangement));
+  const current = isLetters(raw.current) ? raw.current : "A";
+  // The Python app always saves A to H: the ones nobody touched stay out.
+  const patterns = Object.fromEntries(Object.entries(object(raw.patterns)).filter(([id]) => isLetters(id))
+    .map(([id, item]) => [id, readPattern(item)] as const)
+    .filter(([id, { name, bars, grid, notes }]) => id === current || name || notes.length || bars !== 1 || grid !== 16 ||
+      arrangement.some(([, used]) => used === id)));
+  if (!Object.keys(patterns).length) patterns.A = newPattern();
   return {
     ...newTrack(typeof raw.name === "string" && raw.name ? raw.name : `Track ${index + 1}`),
     ...readSound(raw),
     muted: raw.muted === true,
-    current: isPattern(raw.current) ? raw.current : "A",
-    view_low: integer(raw.view_low, 0, 103, 48),
-    patterns: Object.fromEntries(PATTERN_NAMES.map((name) => [name, readPattern(patterns[name])])),
-    arrangement: Object.fromEntries(
-      Object.entries(object(raw.arrangement)).filter(
-        (entry): entry is [string, string] => /^\d+$/.test(entry[0]) && +entry[0] < MAX_BARS && isPattern(entry[1]),
-      ),
-    ),
+    mix: readMix(object(raw.mix)),
+    current: current in patterns ? current : Object.keys(patterns)[0],
+    view_low: integer(raw.view_low, 0, 127 - VIEW_ROWS, 48),
+    patterns,
+    arrangement: Object.fromEntries(arrangement.filter((entry): entry is [string, string] =>
+      /^\d+$/.test(entry[0]) && +entry[0] < MAX_BARS && isLetters(entry[1]) && entry[1] in patterns)),
+  };
+}
+
+function readMix(raw: Raw): Mix {
+  const params = [...MIX, ...DUCK];
+  return {
+    values: readValues(params, raw.values), automation: readLanes(params, raw.automation), solo: raw.solo === true,
+    duck_by: integer(raw.duck_by, 0, Infinity, 0),
   };
 }
 
 export function readSong(raw: unknown): Song {
   const data = object(raw);
-  const tracks = list(data.tracks).slice(0, MAX_TRACKS).map(readTrack);
+  const tracks = list(data.tracks).map(readTrack);
+  for (const { mix } of tracks) mix.duck_by = tracks[mix.duck_by - 1]?.id ?? 0;
   return {
     tempo: clamp(data.tempo, 40, 200, 110),
     bars: integer(data.bars, MIN_BARS, MAX_BARS, 32),
@@ -175,6 +235,14 @@ export function readSong(raw: unknown): Song {
 /** The text of a file: without the ids. */
 export const fileText = (data: unknown) => JSON.stringify(data, (key, value) => (key === "id" ? undefined : value), 1);
 
+/** A song as the text of a file: tracks refer to each other by their number. */
+export const songText = (song: Song) => fileText({
+  ...song,
+  tracks: song.tracks.map((track) => ({
+    ...track, mix: { ...track.mix, duck_by: song.tracks.findIndex((t) => t.id === track.mix.duck_by) + 1 },
+  })),
+});
+
 // --- notes ---
 
 export const stepsOf = (pattern: Pattern) => pattern.bars * pattern.grid;
@@ -189,15 +257,41 @@ export const noteAt = (pattern: Pattern, step: number, pitch: number) =>
 export function setGrid(pattern: Pattern, grid: number) {
   const scale = grid / pattern.grid;
   pattern.grid = grid;
-  const kept: Note[] = [];
-  for (const [oldStep, pitch, oldLength, velocity] of [...pattern.notes].sort((a, b) => a[0] - b[0])) {
-    const step = Math.floor(oldStep * scale + 0.5);
-    const length = Math.max(1, Math.floor(oldLength * scale + 0.5));
-    if (step >= stepsOf(pattern) || kept.some((n) => n[1] === pitch && n[0] === step)) continue;
-    for (const n of kept) if (n[1] === pitch && n[0] < step && step < n[0] + n[2]) n[2] = step - n[0];
-    kept.push([step, pitch, Math.min(length, stepsOf(pattern) - step), velocity]);
-  }
-  pattern.notes = kept;
+  pattern.notes = tidy(pattern.notes.map(([step, pitch, length, velocity]) =>
+    [Math.round(step * scale), pitch, Math.max(1, Math.round(length * scale)), velocity]), stepsOf(pattern));
+}
+
+/** Copies of the notes that fit together: none behind the end, none over the next one of the same pitch. */
+function tidy(notes: Note[], steps: number): Note[] {
+  const last = new Map<number, Note>(); // by pitch
+  return [...notes].sort((a, b) => a[0] - b[0]).flatMap(([step, pitch, length, velocity]): Note[] => {
+    const before = last.get(pitch);
+    if (step >= steps || before?.[0] === step) return [];
+    if (before) before[2] = Math.min(before[2], step - before[0]);
+    const note: Note = [step, pitch, Math.min(length, steps - step), velocity];
+    last.set(pitch, note);
+    return [note];
+  });
+}
+
+/** The pattern becomes `rest` and `added`. Where they meet, `rest` gives way. Returns the added ones as placed. */
+export function putNotes(pattern: Pattern, rest: Note[], added: Note[]): Note[] {
+  const placed = tidy(added, stepsOf(pattern));
+  const kept = rest.flatMap((note): Note[] => {
+    const [step, pitch, length, velocity] = note;
+    const met = placed.filter((n) => n[1] === pitch && n[0] < step + length && step < n[0] + n[2]);
+    if (!met.length) return [note];
+    const free = Math.min(...met.map((n) => n[0])) - step;
+    return free > 0 ? [[step, pitch, free, velocity]] : [];
+  });
+  pattern.notes = [...kept, ...placed];
+  return placed;
+}
+
+/** Scrolls the editor so that this pitch is in view. */
+export function showPitch(track: Track, pitch: number) {
+  if (pitch < track.view_low) track.view_low = pitch;
+  if (pitch >= track.view_low + VIEW_ROWS) track.view_low = pitch - VIEW_ROWS + 1;
 }
 
 /** Bars up to the end of the last used one, at least 1. */

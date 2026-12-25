@@ -68,7 +68,7 @@ impl Instrument {
             return;
         }
         let Some(p) = params::INSTRUMENT.get(param) else { return };
-        let value = if value.is_finite() { value.clamp(p.lo, p.hi) } else { p.default };
+        let value = params::limit(p, value);
         self.values[param] = value;
         if param == VOLUME {
             if now { self.volume.snap(value) } else { self.volume.set(value) }

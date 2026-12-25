@@ -15,10 +15,12 @@ export class Keys {
   /** Notes sounding now. */
   readonly active = new Set<number>();
   onchange = () => {};
+  /** Every note played; velocity 0 = released. `time` is of `performance.now()`. */
+  onnote: (note: number, velocity: number, time: number) => void = () => {};
   private readonly held = new Map<string, number>();
   private track = 0;
 
-  constructor(private onspace: () => void) {
+  constructor(private onspace: () => void, private onrecord: () => void) {
     addEventListener("keydown", (e) => this.down(e));
     addEventListener("keyup", (e) => this.up(e));
     // the release of a key would not arrive
@@ -29,26 +31,28 @@ export class Keys {
     return 12 * (this.octave + 1);
   }
 
-  noteOn(note: number, velocity = VELOCITY) {
+  noteOn(note: number, velocity = VELOCITY, time = performance.now()) {
     this.track = app.track.id;
     app.note(note, velocity);
+    this.onnote(note, velocity, time);
     this.active.add(note);
     this.onchange();
   }
 
-  noteOff(note: number) {
+  noteOff(note: number, time = performance.now()) {
     app.note(note, 0, this.track);
+    this.onnote(note, 0, time);
     this.active.delete(note);
     this.onchange();
   }
 
-  press(note: number, velocity?: number) {
-    if (this.hold && this.active.has(note)) this.noteOff(note);
-    else this.noteOn(note, velocity);
+  press(note: number, velocity?: number, time?: number) {
+    if (this.hold && this.active.has(note)) this.noteOff(note, time);
+    else this.noteOn(note, velocity, time);
   }
 
-  release(note: number) {
-    if (!this.hold) this.noteOff(note);
+  release(note: number, time?: number) {
+    if (!this.hold) this.noteOff(note, time);
   }
 
   releaseAll() {
@@ -80,7 +84,9 @@ export class Keys {
       if (e.repeat || this.held.has(key)) return;
       const note = this.firstNote + NOTE_KEYS[key];
       this.held.set(key, note);
-      this.press(note);
+      this.press(note, VELOCITY, e.timeStamp);
+    } else if (key === "R") {
+      if (!e.repeat) this.onrecord();
     } else if ((key === "X" || key === "C") && !e.repeat) {
       this.shiftOctave(key === "X" ? -1 : 1);
     }
@@ -90,7 +96,7 @@ export class Keys {
     const note = this.held.get(e.key.toUpperCase());
     if (note === undefined) return;
     this.held.delete(e.key.toUpperCase());
-    this.release(note);
+    this.release(note, e.timeStamp);
   }
 }
 
@@ -100,12 +106,12 @@ export const midiSupported = "requestMIDIAccess" in navigator;
 export async function connectMidi(keys: Keys) {
   const access = await navigator.requestMIDIAccess();
   const listen = () => access.inputs.forEach((input) => {
-    input.onmidimessage = ({ data }) => {
+    input.onmidimessage = ({ data, timeStamp }) => {
       if (!data) return;
       const [status, note, velocity] = data;
       const kind = status & 0xf0;
-      if (kind === 0x90 && velocity > 0) keys.press(note, velocity);
-      else if (kind === 0x90 || kind === 0x80) keys.release(note);
+      if (kind === 0x90 && velocity > 0) keys.press(note, velocity, timeStamp);
+      else if (kind === 0x90 || kind === 0x80) keys.release(note, timeStamp);
     };
   });
   access.onstatechange = listen;

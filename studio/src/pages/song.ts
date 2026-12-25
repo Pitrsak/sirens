@@ -1,18 +1,18 @@
 /** Song tab: patterns with notes, the timeline and automation. */
 
-import { BLOCKS, INSTRUMENT, kindOf } from "../catalog";
+import { BLOCKS, DUCK, INSTRUMENT, MIX, kindOf } from "../catalog";
 import { confirm, message } from "../dialogs";
 import { TAIL } from "../export";
 import { PatternView } from "../pattern";
 import {
-  GRIDS, MAX_BARS, MAX_TRACKS, MIN_BARS, PATTERN_NAMES, barsToSeconds, clock, newPattern, newTrack, readSong, setGrid,
-  stepsOf, type Track,
+  GRIDS, MAX_BARS, MIN_BARS, PATTERN_BARS, addPattern, barsToSeconds, clock, newPattern, newTrack, patternIds, patternLabel,
+  readSong, removePattern, setGrid, stepsOf, type Track,
 } from "../song";
-import { app } from "../state";
+import { CLICKS, recorder } from "../recorder";
+import { MIXER, app } from "../state";
 import { Timeline } from "../timeline";
 import { Sidebar, h, touch } from "../ui";
 
-const BAR_CHOICES = [1, 2, 4];
 const GRID_NAMES = ["16ths", "8th triplets", "16th triplets", "Fine"];
 
 export function songPage(onexport: () => void) {
@@ -24,7 +24,7 @@ export function songPage(onexport: () => void) {
   const pattern = new PatternView(preview);
   const timeline = new Timeline();
   const panel = new Sidebar();
-  const el = h("main", {}, h("div", { class: "content" }, pattern.box, timeline.el), panel.el);
+  const el = h("main", {}, h("div", { class: "content" }, pattern.box, timeline.box), panel.el);
   let exportText = "Export WAV saves the song from bar 1 to the end of the last used bar, " +
     `plus ${TAIL} s to ring out.`;
   let exportNote: HTMLElement;
@@ -41,11 +41,10 @@ export function songPage(onexport: () => void) {
   }
 
   function duplicate() {
-    if (app.song.tracks.length >= MAX_TRACKS) {
-      return void message("Duplicate track", `The song can have at most ${MAX_TRACKS} tracks.`);
-    }
     // reading it as a file gives everything new ids; in the timeline it starts empty
     const [copy] = readSong({ tracks: [structuredClone(app.track)] }).tracks;
+    copy.mix.duck_by = app.track.mix.duck_by;
+    copy.mix.solo = app.track.mix.solo;
     addTrack({ ...copy, name: `${app.track.name} copy`, muted: app.track.muted, arrangement: {} });
   }
 
@@ -53,15 +52,35 @@ export function songPage(onexport: () => void) {
     const { song, track } = app;
     if (song.tracks.length === 1) return message("Remove track", "The song needs at least one track.");
     if (!(await confirm("Remove track", `Remove ${track.name} with its instrument and patterns?`, "Remove"))) return;
-    song.tracks.splice(song.tracks.indexOf(track), 1);
+    const at = song.tracks.indexOf(track);
+    song.tracks.splice(at, 1);
+    for (const { mix } of song.tracks) if (mix.duck_by === track.id) mix.duck_by = 0;
     app.changed();
-    app.select(song.tracks[0]);
+    app.select(song.tracks[Math.min(at, song.tracks.length - 1)]);
+  }
+
+  function duplicatePattern() {
+    const { track } = app;
+    const copy = structuredClone(track.patterns[track.current]);
+    if (copy.name) copy.name += " copy";
+    addPattern(track, copy);
+    rebuilt();
+  }
+
+  async function deletePattern() {
+    const { track } = app;
+    const bars = Object.values(track.arrangement).filter((id) => id === track.current).length;
+    const question = `Remove pattern ${patternLabel(track, track.current)}? It is in ${bars} ${bars === 1 ? "bar" : "bars"} of the timeline.`;
+    if (bars && !(await confirm("Remove pattern", question, "Remove"))) return;
+    removePattern(track);
+    rebuilt();
   }
 
   /** All sliders that can move with the song. */
   function lanes() {
     const { blocks } = app.track;
-    const owners = [{ id: 0, name: "Envelope", params: INSTRUMENT }, ...blocks.map((block) => {
+    const owners = [{ id: 0, name: "Envelope", params: INSTRUMENT },
+      { id: MIXER, name: "Mixer", params: [...MIX, ...DUCK] }, ...blocks.map((block) => {
       const same = blocks.filter((b) => b.block === block.block);
       const name = same.length === 1 ? block.block : `${block.block} ${same.indexOf(block) + 1}`;
       return { id: block.id, name, params: kindOf(BLOCKS, block.block).params };
@@ -119,18 +138,41 @@ export function songPage(onexport: () => void) {
           track.muted = !track.muted;
           rebuilt();
         }],
+        [track.mix.solo ? "Solo off" : "Solo", () => {
+          track.mix.solo = !track.mix.solo;
+          rebuilt();
+        }],
         ["Duplicate", duplicate],
         ["Remove", remove]);
-      panel.choice("Pattern", PATTERN_NAMES, PATTERN_NAMES.indexOf(track.current), (i) => {
-        track.current = PATTERN_NAMES[i];
+      panel.button("Add track", () => addTrack(newTrack(`Track ${song.tracks.length + 1}`)));
+
+      const ids = patternIds(track);
+      panel.group("Pattern",
+        ["Duplicate", duplicatePattern],
+        ids.length > 1 && ["Remove", deletePattern]);
+      panel.chips("Pattern", ids.map((id) => patternLabel(track, id)), ids.indexOf(track.current), (i) => {
+        track.current = ids[i];
         rebuilt();
+      }, () => {
+        addPattern(track, newPattern(edited.bars, edited.grid));
+        rebuilt();
+      });
+      const chip = panel.el.querySelector<HTMLElement>(".chips [aria-checked=true]")!;
+      panel.text("Name", edited.name, (name) => {
+        edited.name = name;
+        chip.textContent = chip.title = patternLabel(track, track.current);
+        app.version++;
+        timeline.refresh();
       }, touch
-        ? "Tap the grid to add a note, drag sideways to make it longer, tap a note to delete it. Drag the note " +
-          "names to scroll the pitch. The Vel strip below the grid makes notes louder (higher bar) or softer."
-        : "Click in the grid to add a note, drag to make it longer, click a note to delete it. Mouse wheel scrolls " +
-          "the pitch. Drag in the Vel strip below the grid to make notes louder (higher bar) or softer.");
-      panel.choice("Length", BAR_CHOICES.map((b) => `${b} bar`), BAR_CHOICES.indexOf(edited.bars), (i) => {
-        edited.bars = BAR_CHOICES[i];
+        ? "Draw: tap the grid to add a note, tap a note to delete it, drag a note sideways to move it or its right end " +
+          "to change its length. Select: drag around notes, then move them together or use the buttons. Drag the note " +
+          "names to scroll the pitch, the bar numbers to scroll a long pattern. The Vel strip below the grid makes notes louder (higher bar) or softer."
+        : "Click in the grid to add a note, click a note to delete it. Drag a note to move it, with Ctrl to copy it, " +
+          "or drag its right end to change its length. Shift and drag selects several; the arrow keys move them, with Shift " +
+          "by an octave. Mouse wheel scrolls the pitch, with Shift or by dragging the bar numbers a long pattern. " +
+          "Drag in the Vel strip below the grid to make notes louder (higher bar) or softer.");
+      panel.choice("Bars", PATTERN_BARS.map(String), PATTERN_BARS.indexOf(edited.bars), (i) => {
+        edited.bars = PATTERN_BARS[i];
         edited.notes = edited.notes.filter((n) => n[0] < stepsOf(edited));
         notesChanged();
       });
@@ -141,12 +183,16 @@ export function songPage(onexport: () => void) {
         "instead of 4: the rolling, swung feel. Fine: 12 parts, for lines played loosely by hand. " +
         "Changing it moves existing notes to the nearest new column.");
       panel.button("Clear pattern", () => {
-        track.patterns[track.current] = newPattern(edited.bars, edited.grid);
-        rebuilt();
+        edited.notes = [];
+        notesChanged();
       });
-      if (song.tracks.length < MAX_TRACKS) {
-        panel.button("Add track", () => addTrack(newTrack(`Track ${song.tracks.length + 1}`)));
-      }
+
+      panel.group("Recording");
+      panel.choice("Count-in", ["Off", "1 bar", "2 bars"], recorder.countIn, (i) => (recorder.countIn = i));
+      panel.choice("Metronome", [...CLICKS], CLICKS.indexOf(recorder.metronome), (i) => (recorder.metronome = CLICKS[i]),
+        "Rec at the top" + (touch ? "" : " (or the key R)") + " writes what you play into the pattern above, on the " +
+        "nearest column of its grid, while the patterns loop. Each time around adds to the last one. " +
+        "Press Rec again to stop recording but keep playing.");
 
       panel.group("Automation");
       const options = lanes();

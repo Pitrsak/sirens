@@ -27,6 +27,7 @@ function render({ wasm, json, samples, volume }: ExportJob): Blob {
   // let the volume settle before the first note
   for (let i = 0; i < RATE * 0.1; i += CHUNK) engine.process();
   engine.api.play(Mode.Once, 0);
+  let late = engine.api.latency(); // the sound comes out a little later, the file should not start late
 
   // collected in parts of about 3 s: many tiny ones would make the file slow to put together
   const parts: Uint8Array<ArrayBuffer>[] = [];
@@ -35,13 +36,13 @@ function render({ wasm, json, samples, volume }: ExportJob): Blob {
   let frames = 0;
   for (let tail = RATE * TAIL; tail > 0; ) {
     const [left, right] = engine.process();
-    if (at === part.length) {
-      part = new Uint8Array(CHUNK * 1024 * 6);
-      parts.push(part);
-      at = 0;
-      self.postMessage(frames / RATE);
-    }
-    for (let i = 0; i < CHUNK; i++) {
+    for (let i = late; i < CHUNK; i++) {
+      if (at === part.length) {
+        part = new Uint8Array(CHUNK * 1024 * 6);
+        parts.push(part);
+        at = 0;
+        self.postMessage(frames / RATE);
+      }
       for (const channel of [left, right]) {
         const value = Math.round(channel[i] * 8388607);
         part[at++] = value;
@@ -49,7 +50,8 @@ function render({ wasm, json, samples, volume }: ExportJob): Blob {
         part[at++] = value >> 16;
       }
     }
-    frames += CHUNK;
+    frames += CHUNK - late;
+    late = 0;
     if (!engine.api.playing()) tail -= CHUNK;
   }
   parts[parts.length - 1] = part.slice(0, at);

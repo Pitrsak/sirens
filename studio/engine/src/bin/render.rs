@@ -33,6 +33,10 @@ fn main() {
     let (mut other, mut dry) = (samples.clone(), samples.clone());
     engine.process(&mut samples, &mut other, &mut dry);
     engine.play(Mode::Once, 0);
+    // the engine is a little late, the file should not be
+    let mut late = [[0f32; Engine::LATENCY]; 3];
+    let [a, b, c] = &mut late;
+    engine.process(a, b, c);
     let mut left = option("--seconds").map(|s| (s * rate) as usize);
     let mut tail = (3.0 * rate) as usize;
     let (mut l, mut r, mut dry) = ([0f32; 128], [0f32; 128], [0f32; 128]);
@@ -43,6 +47,7 @@ fn main() {
         }
         engine.process(&mut l[..n], &mut r[..n], &mut dry[..n]);
         samples.extend_from_slice(&l[..n]);
+        other.extend_from_slice(&r[..n]);
         if let Some(left) = &mut left {
             *left -= n;
         } else if !engine.playing() {
@@ -52,11 +57,11 @@ fn main() {
     let took = started.elapsed().as_secs_f64();
     let length = samples.len() as f64 / rate;
     println!("{length:.1} s of audio in {took:.2} s ({:.0}x real time)", length / took);
-    std::fs::write(out, wav(&samples, rate as u32)).expect("cannot write the WAV");
+    std::fs::write(out, wav(&samples, &other, rate as u32)).expect("cannot write the WAV");
 }
 
-fn wav(mono: &[f32], rate: u32) -> Vec<u8> {
-    let bytes = (mono.len() * 8) as u32;
+fn wav(left: &[f32], right: &[f32], rate: u32) -> Vec<u8> {
+    let bytes = (left.len() * 8) as u32;
     let mut w = Vec::with_capacity(44 + bytes as usize);
     w.extend(b"RIFF");
     w.extend((36 + bytes).to_le_bytes());
@@ -70,9 +75,9 @@ fn wav(mono: &[f32], rate: u32) -> Vec<u8> {
     w.extend(32u16.to_le_bytes());
     w.extend(b"data");
     w.extend(bytes.to_le_bytes());
-    for s in mono {
-        w.extend(s.to_le_bytes());
-        w.extend(s.to_le_bytes());
+    for (l, r) in left.iter().zip(right) {
+        w.extend(l.to_le_bytes());
+        w.extend(r.to_le_bytes());
     }
     w
 }

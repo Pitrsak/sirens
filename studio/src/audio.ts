@@ -50,6 +50,22 @@ export class Audio {
     if (this.context.state !== "running") void this.context.resume();
   }
 
+  /**
+   * What the speakers played at `time` (of `performance.now()`), on the clock of the audio context. The sound
+   * leaves the speakers later than it is computed, and that is what people play along with.
+   */
+  heardAt(time: number): number {
+    const { context } = this;
+    const now = performance.now();
+    const { contextTime = 0, performanceTime = 0 } = context.getOutputTimestamp?.() ?? {};
+    let heard = contextTime + (now - performanceTime) / 1000;
+    // some browsers give no usable answer
+    if (!performanceTime || heard > context.currentTime + 0.02 || heard < context.currentTime - 1) {
+      heard = context.currentTime - (context.outputLatency || context.baseLatency || 0);
+    }
+    return heard + (time - now) / 1000;
+  }
+
   send(command: Command) {
     this.node.port.postMessage(command);
   }
@@ -59,7 +75,7 @@ export class Audio {
     const before = this.sent;
     this.sent = new Map();
     const tracks = song.tracks.map((track) => {
-      const { id, muted, current, instrument, automation, blocks, patterns, arrangement } = track;
+      const { id, muted, mix, current, instrument, automation, blocks, patterns, arrangement } = track;
       const old = before.get(id);
       const now = {
         sound: JSON.stringify([instrument, automation, blocks]),
@@ -67,12 +83,12 @@ export class Audio {
       };
       this.sent.set(id, now);
       return {
-        id, muted, current,
+        id, muted, mix, current,
         ...(now.sound !== old?.sound && { instrument, automation, blocks }),
         ...(now.notes !== old?.notes && { patterns, arrangement }),
       };
     });
-    this.send({ type: "sync", json: encode({ tempo: song.tempo, bars: song.bars, tracks }) });
+    this.send({ type: "sync", json: encode({ tempo: song.tempo, bars: song.bars, tracks }), tracks: tracks.length });
     this.sendSamples(song.tracks);
   }
 

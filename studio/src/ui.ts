@@ -1,6 +1,7 @@
 /** Building blocks of the page: elements, sliders, buttons and the panel on the right. */
 
 import { fromUnit, toUnit, type Param } from "./catalog";
+import { PALETTES, paletteOf, swatch } from "./palettes";
 
 /** A finger instead of a mouse: no wheel, no right button, no keyboard. */
 export const touch = matchMedia("(hover: none) and (pointer: coarse)").matches;
@@ -126,6 +127,7 @@ const button = (kind: string, label: string, onclick: () => void) =>
 
 export const pill = (label: string, onclick: () => void, primary = false) =>
   button(primary ? "pill primary" : "pill", label, onclick);
+export const option = (label: string, onclick: () => void) => button("option", label, onclick);
 export const textButton = (label: string, onclick: () => void) => button("text", label, onclick);
 
 /** The curved arrow of Undo, mirrored for Redo. */
@@ -147,11 +149,14 @@ function formatValue(value: number, { lo, hi, step = 0 }: Param): string {
 /** When the panel was last scrolled: the wheel must not start turning a slider that slides under the mouse. */
 let scrolledAt = 0;
 
+/** A control whose value can also change from elsewhere. */
+export type Control = HTMLElement & { show(value: number): void };
+
 /**
  * A dark bar whose filled part is the value, and a box with the number.
  * Drag or click = set, wheel = 1 % of the range, double click = default, click the number = type it.
  */
-export function slider(param: Param, initial: number, onchange: (value: number) => void): HTMLElement {
+export function slider(param: Param, initial: number, onchange: (value: number) => void): Control {
   let value = initial;
   const fill = h("div", { class: "fill" });
   const bar = h("div", { class: "bar", role: "slider", tabIndex: 0, "aria-label": param.label,
@@ -209,7 +214,13 @@ export function slider(param: Param, initial: number, onchange: (value: number) 
     input.select();
   };
   show();
-  return el;
+  return Object.assign(el, {
+    show(next: number) {
+      if (next === value) return;
+      value = next;
+      show();
+    },
+  });
 }
 
 /** A label and a row of buttons, exactly one of them chosen. */
@@ -232,6 +243,29 @@ export function choiceRow(label: string, options: string[], index: number, oncha
 
 /** A menu under a button; `null` draws a line. */
 export function popupMenu(anchor: HTMLElement, items: (string | null)[], onpick: (item: string) => void) {
+  popup(anchor, (close) => items.map((item) =>
+    item === null ? h("hr") : button("item", item, () => {
+      close();
+      onpick(item);
+    })));
+}
+
+/** All colour palettes under a button. */
+function paletteMenu(anchor: HTMLElement, chosen: number, onpick: (index: number) => void) {
+  popup(anchor, (close) => PALETTES.map((palette, i) => {
+    const el = button("swatch", "", () => {
+      close();
+      onpick(i);
+    });
+    el.style.background = swatch(palette);
+    el.title = palette.name;
+    el.setAttribute("aria-label", palette.name);
+    if (i === chosen) el.setAttribute("aria-current", "true");
+    return el;
+  }), "menu swatches");
+}
+
+function popup(anchor: HTMLElement, items: (close: () => void) => HTMLElement[], kind = "menu") {
   const close = () => {
     menu.remove();
     removeEventListener("pointerdown", outside, true);
@@ -239,11 +273,7 @@ export function popupMenu(anchor: HTMLElement, items: (string | null)[], onpick:
   };
   const outside = (e: Event) => !menu.contains(e.target as Node) && close();
   const escape = (e: KeyboardEvent) => e.key === "Escape" && close();
-  const menu = h("div", { class: "menu", role: "menu" }, ...items.map((item) =>
-    item === null ? h("hr") : button("item", item, () => {
-      close();
-      onpick(item);
-    })));
+  const menu = h("div", { class: kind, role: "menu" }, ...items(close));
   document.body.append(menu);
   const box = anchor.getBoundingClientRect();
   const { offsetHeight: height, offsetWidth: width } = menu;
@@ -294,8 +324,26 @@ export class Sidebar {
     if (help) this.area.append(h("p", { class: "help" }, help));
   }
 
-  slider(param: Param, value: number, onchange: (value: number) => void) {
-    this.control(slider(param, value, onchange), param.help);
+  slider(param: Param, value: number, onchange: (value: number) => void): Control {
+    const el = slider(param, value, onchange);
+    this.control(el, param.help);
+    return el;
+  }
+
+  /** Any number of buttons in rows, one of them chosen, and a + at the end. */
+  chips(label: string, options: string[], index: number, onpick: (index: number) => void, onadd: () => void) {
+    const chip = (text: string, onclick: () => void, role: string, title: string) => {
+      const el = button("option", text, onclick);
+      el.title = title;
+      el.setAttribute("role", role);
+      return el;
+    };
+    const row = h("div", { class: "chips", role: "radiogroup", "aria-label": label }, ...options.map((option, i) => {
+      const el = chip(option, () => onpick(i), "radio", option);
+      el.setAttribute("aria-checked", String(i === index));
+      return el;
+    }), chip("+", onadd, "button", `Add ${label.toLowerCase()}`));
+    this.area.append(row);
   }
 
   choice(label: string, options: string[], index: number, onchange: (index: number) => void, help?: string) {
@@ -309,15 +357,40 @@ export class Sidebar {
         values[p.label] = value;
         onchange();
       };
-      if (p.choices) this.choice(p.label, p.choices, Math.round(values[p.label]), set, p.help);
+      if (p.palette) this.palette(p.label, values[p.label], set);
+      else if (p.choices && p.choices.length > 6) this.dropdown(p.label, p.choices, Math.round(values[p.label]), set, p.help);
+      else if (p.choices) this.choice(p.label, p.choices, Math.round(values[p.label]), set, p.help);
       else this.slider(p, values[p.label], set);
     }
   }
 
   button(label: string, onclick: () => void): HTMLButtonElement {
-    const el = pill(label, onclick);
-    this.area.append(h("div", { class: "button" }, el));
-    return el;
+    return this.buttons([label, onclick])[0];
+  }
+
+  /** Next to each other. */
+  buttons(...actions: Action[]): HTMLButtonElement[] {
+    const row = actions.map(([label, onclick]) => pill(label, onclick));
+    this.area.append(h("div", { class: "button" }, ...row));
+    return row;
+  }
+
+  /** The colours of the palette; a click opens all of them. */
+  palette(label: string, value: number, onchange: (index: number) => void) {
+    let index = Math.round(value);
+    const el = button("palette", "", () => paletteMenu(el, index, (picked) => {
+      index = picked;
+      show();
+      onchange(picked);
+    }));
+    const show = () => {
+      const palette = paletteOf(index);
+      el.style.background = swatch(palette);
+      el.title = palette.name;
+      el.setAttribute("aria-label", `${label}: ${palette.name}`);
+    };
+    show();
+    this.control(h("div", { class: "field" }, h("span", {}, label), el));
   }
 
   text(label: string, value: string, onchange: (text: string) => void, help?: string) {

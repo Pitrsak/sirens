@@ -32,22 +32,22 @@ export class Piano extends View {
       if (note === null || e.button !== 0) return;
       this.el.setPointerCapture(e.pointerId);
       this.pressed.set(e.pointerId, note);
-      keys.press(note);
+      keys.press(note, undefined, e.timeStamp);
     });
     this.el.addEventListener("pointermove", (e) => {
       const old = this.pressed.get(e.pointerId);
       if (old === undefined || keys.hold) return;
       const note = at(e);
       if (note === null || note === old) return;
-      keys.noteOff(old);
+      keys.noteOff(old, e.timeStamp);
       this.pressed.set(e.pointerId, note);
-      keys.noteOn(note);
+      keys.noteOn(note, undefined, e.timeStamp);
     });
     const release = (e: PointerEvent) => {
       const note = this.pressed.get(e.pointerId);
       if (note === undefined) return;
       this.pressed.delete(e.pointerId);
-      keys.release(note);
+      keys.release(note, e.timeStamp);
     };
     this.el.addEventListener("pointerup", release);
     this.el.addEventListener("pointercancel", release);

@@ -7,10 +7,11 @@ import { addSample, pickFile } from "../files";
 import { Scope, Spectrum } from "../graphs";
 import { connectMidi, midiAllowed, midiSupported, type Keys } from "../keys";
 import { Piano } from "../piano";
-import { describe, fileText, newBlock, noteName, readSound, type Block, type Sound } from "../song";
+import { recorder } from "../recorder";
+import { describe, fileText, newBlock, noteName, patternLabel, readSound, type Block, type Sound } from "../song";
 import { stackEditor } from "../stack";
 import { app } from "../state";
-import { Sidebar, h, textButton, touch } from "../ui";
+import { Sidebar, h, textButton, touch, type Control } from "../ui";
 
 /** The sound of the selected track, as data of its own. */
 function soundOfTrack(): Sound {
@@ -38,15 +39,13 @@ export function soundPage(keys: Keys) {
   const midi = textButton("Connect MIDI", () => {
     connectMidi(keys).then(() => midi.remove(), () => message("MIDI", "The browser did not allow access to MIDI keyboards."));
   });
+  let master: Control;
   const panel = new Sidebar((p) => {
     p.group("Output");
-    p.slider({
+    master = p.slider({
       label: "Master", lo: 0, hi: 1, def: 0.5,
-      help: "Overall loudness of all tracks. After it the sound is clipped to -1..1, so nothing can blast the speakers.",
-    }, app.volume, (value) => {
-      app.volume = value;
-      app.audio?.send({ type: "volume", value });
-    });
+      help: "Overall loudness of all tracks. After it a limiter turns down moments that would be too loud.",
+    }, app.volume, (value) => app.setVolume(value));
     p.choice("Keys", ["Play", "Hold"], 0, (i) => keys.setHold(i === 1),
       "Hold: a key keeps sounding until you press it again, so you can move the sliders and hear the change. " +
       "Envelope Sustain must be above 0.");
@@ -88,7 +87,10 @@ export function soundPage(keys: Keys) {
   }
 
   const showStatus = () => {
-    status.textContent = `${app.track.name}: ${describe(app.track.blocks) || "empty"}`;
+    const { track } = app;
+    status.textContent = recorder.on
+      ? `Recording into ${track.name}, pattern ${patternLabel(track, track.current)}`
+      : `${track.name}: ${describe(track.blocks) || "empty"}`;
   };
 
   function refresh() {
@@ -140,10 +142,11 @@ export function soundPage(keys: Keys) {
   }
 
   function tick(analyzer: Analyzer) {
+    master.show(app.volume); // the Mixer tab has it too
     scope.show(analyzer);
     spectrum.show(analyzer);
     octave.textContent = noteName(keys.firstNote);
   }
 
-  return { el, refresh, tick };
+  return { el, refresh, tick, playerChanged: showStatus };
 }

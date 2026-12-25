@@ -1,9 +1,10 @@
 /** Runs the engine on the browser's audio thread. */
 
-import { Engine } from "./engine";
+import { CHUNK, Engine } from "./engine";
 import type { Command, Status } from "./messages";
 
 declare const sampleRate: number;
+declare const currentTime: number;
 declare function registerProcessor(name: string, processor: unknown): void;
 declare class AudioWorkletProcessor {
   readonly port: MessagePort;
@@ -12,7 +13,8 @@ declare class AudioWorkletProcessor {
 class Sirens extends AudioWorkletProcessor {
   private engine: Engine;
   private chunks = 0;
-  private readonly every = Math.round(sampleRate / 128 / 30);
+  private tracks = 0;
+  private readonly every = Math.round(sampleRate / CHUNK / 30);
 
   constructor(options: { processorOptions: { wasm: ArrayBuffer } }) {
     super();
@@ -25,12 +27,19 @@ class Sirens extends AudioWorkletProcessor {
     switch (command.type) {
       case "sync":
         engine.sync(command.json);
+        this.tracks = command.tracks;
         break;
       case "sample":
         engine.setSample(command.sample);
         break;
       case "play":
         engine.api.play(command.mode, command.bar);
+        break;
+      case "countIn":
+        engine.api.count_in(command.bars);
+        break;
+      case "click":
+        engine.api.set_click(+command.on);
         break;
       case "start":
         engine.api.set_start(command.bar);
@@ -54,7 +63,10 @@ class Sirens extends AudioWorkletProcessor {
     analysis[0].set(dry);
     if (++this.chunks % this.every === 0) {
       const { api } = this.engine;
-      this.port.postMessage({ playing: api.playing() === 1, tick: api.position() } satisfies Status);
+      this.port.postMessage({
+        playing: api.playing() === 1, tick: api.position(), time: currentTime + CHUNK / sampleRate,
+        levels: this.engine.levels(this.tracks), output: api.output_level(), reduction: api.reduction(),
+      } satisfies Status);
     }
     return true;
   }

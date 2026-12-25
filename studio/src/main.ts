@@ -1,4 +1,4 @@
-/** The window: header with tabs, the four pages under it, and the loop that keeps them moving. */
+/** The window: header with tabs, the five pages under it, and the loop that keeps them moving. */
 
 import "./style.css";
 import { Analyzer } from "./analyzer";
@@ -10,14 +10,17 @@ import { History } from "./history";
 import { Keys } from "./keys";
 import { Light } from "./light";
 import { lightPage } from "./pages/light";
+import { mixerPage } from "./pages/mixer";
 import { songPage } from "./pages/song";
 import { soundPage } from "./pages/sound";
 import { visualPage } from "./pages/visual";
-import { barsToSeconds, clock, fileText, lastBar, readSong } from "./song";
+import { recorder } from "./recorder";
+import { scene } from "./scenes";
+import { BEATS_PER_BAR, TICKS_PER_BAR, barsToSeconds, clock, lastBar, readSong, songText } from "./song";
 import { app } from "./state";
 import { arrowButton, h, pill } from "./ui";
 
-const FRAME = 1000 / 30; // the pictures are tuned to 30 frames per second
+const FRAME = 1000 / 30; // the graphs and the light are tuned to 30 frames per second, the visuals run at 60
 const SNAPSHOT_EVERY = 10; // frames between looks for a change to undo
 const AUTOSAVE_EVERY = 60;
 const AUTOSAVE = "sirens";
@@ -25,7 +28,8 @@ const AUTOSAVE = "sirens";
 const analyzer = new Analyzer();
 const history = new History();
 const light = new Light();
-const keys = new Keys(togglePlaying);
+const keys = new Keys(togglePlaying, toggleRecording);
+keys.onnote = (note, velocity, time) => recorder.note(note, velocity, time);
 let exporting: AbortController | null = null;
 let fileName = "my song";
 
@@ -33,8 +37,9 @@ let fileName = "my song";
 
 const sound = soundPage(keys);
 const song = songPage(() => void exportWav());
+const mixer = mixerPage();
 const visual = visualPage();
-const pages = { Sound: sound, Song: song, Visual: visual, Light: lightPage(light) };
+const pages = { Sound: sound, Song: song, Mixer: mixer, Visual: visual, Light: lightPage(light) };
 type Tab = keyof typeof pages;
 let tab: Tab = "Sound";
 
@@ -42,6 +47,9 @@ const command = /Mac|iPhone|iPad/.test(navigator.platform) ? "Cmd" : "Ctrl";
 const undoButton = arrowButton(false, undo, `Undo (${command}+Z)`);
 const redoButton = arrowButton(true, redo, `Redo (${command}+Shift+Z)`);
 const playButton = pill("Play", togglePlaying, true);
+const recordButton = pill("Rec", toggleRecording);
+recordButton.classList.add("record");
+recordButton.title = "Record what you play into the pattern (R)";
 const tabs = (Object.keys(pages) as Tab[]).map((name) => pill(name, () => selectTab(name)));
 document.body.append(
   h("header", { class: "top" },
@@ -51,6 +59,7 @@ document.body.append(
     h("nav", {}, ...tabs),
     pill("Open", () => void open()),
     pill("Save", () => void save()),
+    recordButton,
     playButton),
   ...Object.values(pages).map((page) => page.el));
 
@@ -71,6 +80,7 @@ app.refresh = () => {
   }
   sound.refresh();
   song.refresh();
+  mixer.refresh();
 };
 
 // --- playing ---
@@ -79,12 +89,37 @@ function togglePlaying() {
   if (exporting) exporting.abort();
   else if (app.playing) app.stop();
   else if (app.audio) app.play();
-  else void message("No sound", audioError || "The sound is still loading.");
+  else noSound();
   showPlaying();
+}
+
+/** Recording ends by itself when the player stops; stopping only the recording lets it play on. */
+function toggleRecording() {
+  if (exporting) return;
+  if (recorder.on) {
+    recorder.stop();
+  } else if (app.audio) {
+    snapshot(); // what was changed before is a step of its own
+    recorder.start();
+    app.refresh(); // it may have switched to Loop
+  } else noSound();
+  showPlaying();
+}
+
+const noSound = () => void message("No sound", audioError || "The sound is still loading.");
+
+/** While it counts in, the record button shows the beat. */
+function showRecording() {
+  const toGo = Math.ceil((-app.tick / TICKS_PER_BAR) * BEATS_PER_BAR); // beats
+  const text = recorder.on && toGo > 0 ? String(BEATS_PER_BAR - ((toGo - 1) % BEATS_PER_BAR)) : "Rec";
+  if (recordButton.textContent !== text) recordButton.textContent = text;
+  recordButton.setAttribute("aria-pressed", String(recorder.on));
 }
 
 function showPlaying() {
   playButton.textContent = app.playing || exporting ? "Stop" : "Play";
+  showRecording();
+  sound.playerChanged();
   song.playerChanged();
 }
 
@@ -136,7 +171,7 @@ async function open() {
 }
 
 async function save() {
-  fileName = (await saveFile("Save", "songs", fileName, fileText(app.song))) ?? fileName;
+  fileName = (await saveFile("Save", "songs", fileName, songText(app.song))) ?? fileName;
 }
 
 let saved = 0;
@@ -144,7 +179,7 @@ function autosave() {
   if (app.version === saved) return;
   saved = app.version;
   try {
-    localStorage.setItem(AUTOSAVE, JSON.stringify(app.song));
+    localStorage.setItem(AUTOSAVE, songText(app.song));
   } catch {
     // private windows may not allow it; Save still works
   }
@@ -158,7 +193,8 @@ addEventListener("pointerdown", () => pointers++, true);
 for (const type of ["pointerup", "pointercancel"]) addEventListener(type, () => (pointers = Math.max(0, pointers - 1)), true);
 
 function snapshot() {
-  if (pointers || app.version === recorded) return;
+  const passed = recorder.passed();
+  if (pointers || app.version === recorded || (recorder.on && !passed)) return;
   recorded = app.version;
   history.record(app.song);
   showHistory();
@@ -205,17 +241,22 @@ addEventListener("keydown", (e) => {
 
 let frames = 0;
 let last = 0;
+let lastFrame = 0;
 function frame(now: number) {
   requestAnimationFrame(frame);
-  if (now - last < FRAME - 4) return;
-  const dt = Math.min(0.25, (now - last) / 1000);
+  if (now - last < (tab === "Visual" ? FRAME / 2 : FRAME) - 4) return;
+  const ms = Math.min(250, now - last);
   last = now;
+  if (app.audio) analyzer.update(app.audio.analyser, ms / FRAME);
+  if (tab === "Visual") visual.tick(analyzer, ms / 1000);
+  if (now - lastFrame < FRAME - 4) return;
+  lastFrame = now;
+  showRecording();
   if (++frames % SNAPSHOT_EVERY === 0) snapshot();
   if (frames % AUTOSAVE_EVERY === 0) autosave();
-  if (app.audio) analyzer.update(app.audio.analyser);
   if (tab === "Sound") sound.tick(analyzer);
   if (tab === "Song") song.tick();
-  if (tab === "Visual") visual.tick(analyzer, dt);
+  if (tab === "Mixer") mixer.tick();
   light.update(analyzer.bands(), app.song.light);
   if (tab === "Light") pages.Light.tick();
 }
@@ -227,7 +268,8 @@ document.addEventListener("visibilitychange", () => document.hidden && autosave(
 
 let audioError = "";
 try {
-  apply(JSON.parse(localStorage.getItem(AUTOSAVE) ?? "{}"));
+  const text = localStorage.getItem(AUTOSAVE);
+  apply(text ? JSON.parse(text) : { visual: scene("Liquid Glass") });
 } catch {
   apply({});
 }
@@ -238,8 +280,11 @@ requestAnimationFrame(frame);
 
 Audio.start().then((audio) => {
   app.audio = audio;
-  audio.onstatus = ({ playing, tick }) => {
+  audio.onstatus = (status) => {
+    const { playing, tick, time: _, ...meters } = status;
     app.tick = tick;
+    recorder.update(status);
+    app.meters = meters;
     if (playing !== app.playing) {
       app.playing = playing;
       showPlaying();

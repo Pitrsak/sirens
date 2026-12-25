@@ -15,6 +15,19 @@ pub fn index_of(params: &[Param], label: &str) -> Option<usize> {
     params.iter().position(|p| p.label == label)
 }
 
+/// A value inside the range of the slider.
+pub fn limit(p: &Param, value: f64) -> f64 {
+    if value.is_finite() { value.clamp(p.lo, p.hi) } else { p.default }
+}
+
+/// The channel of a track in the mixer.
+pub static MIX: [Param; 4] = [
+    p("Volume", -48.0, 6.0, 0.0), // dB; the lowest value is silence
+    p("Pan", -100.0, 100.0, 0.0),
+    p("Duck", 0.0, 1.0, 0.7),
+    p("Recover", 0.03, 1.5, 0.25),
+];
+
 pub static INSTRUMENT: [Param; 5] = [
     p("Attack", 0.001, 4.0, 0.01),
     p("Decay", 0.01, 4.0, 0.3),

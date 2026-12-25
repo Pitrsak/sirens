@@ -5,7 +5,6 @@ use serde::Deserialize;
 use std::collections::HashMap;
 
 pub const TICKS_PER_BAR: i64 = 48; // divisible by every grid: 16, 12, 24 and 48 steps per bar
-pub const MAX_TRACKS: usize = 8;
 
 pub type Lanes = HashMap<String, HashMap<String, f64>>; // slider -> bar -> value
 
@@ -31,6 +30,7 @@ pub struct TrackFile {
     /// Tells tracks apart between updates. Files have none: they count from 1.
     pub id: u32,
     pub muted: bool,
+    pub mix: Option<MixFile>,
     pub current: Option<String>,
     // sound
     pub instrument: Option<HashMap<String, f64>>,
@@ -39,6 +39,17 @@ pub struct TrackFile {
     // notes
     pub patterns: Option<HashMap<String, PatternFile>>,
     pub arrangement: Option<HashMap<String, String>>,
+}
+
+/// The channel of a track in the mixer.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+pub struct MixFile {
+    pub values: HashMap<String, f64>,
+    pub automation: Lanes,
+    pub solo: bool,
+    /// The id of the track whose notes turn this one down; 0 = none.
+    pub duck_by: u32,
 }
 
 #[derive(Deserialize)]
@@ -108,7 +119,7 @@ impl Pattern {
 
 /// Automation of one slider: (bar, value) points in time order.
 pub struct Lane {
-    /// 0 = the instrument itself, otherwise a block id.
+    /// 0 = the instrument itself, otherwise a block id. Not used for the mixer.
     pub owner: u32,
     pub param: usize,
     pub points: Vec<(f64, f64)>,

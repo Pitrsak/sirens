@@ -66,6 +66,8 @@ button { padding: 0; border: 0; background: none; cursor: pointer; touch-action:
   white-space: nowrap;
 }
 .pill.primary { border-color: #fff; background: #fff; color: var(--background); }
+.record { min-width: 48px; }
+.record[aria-pressed="true"] { border-color: var(--error); background: var(--error); color: var(--text); }
 .text { padding: 2px; font-size: 10px; line-height: 13px; color: var(--dim); white-space: nowrap; }
 
 /* --- pages --- */
@@ -92,11 +94,19 @@ canvas { display: block; }
 .piano { width: 100%; height: 96px; touch-action: none; }
 .octaves { display: flex; align-items: center; justify-content: space-between; color: var(--dim); font-size: 10px; }
 
+.writer { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.tools { flex: none; display: flex; gap: 4px; height: 26px; }
+.tools > div { display: flex; gap: 4px; margin-right: 12px; }
+.tools .option { flex: none; margin: 0; padding: 0 10px; }
+.tools .option:disabled { color: var(--dim); cursor: default; }
+.tools span { margin-left: 8px; line-height: 26px; color: var(--dim); white-space: nowrap; }
 .pattern { position: relative; flex: 1; min-height: 0; }
 .pattern canvas { position: absolute; width: 100%; height: 100%; }
 .names { position: absolute; inset: 20px auto 50px 0; width: 44px; touch-action: none; cursor: ns-resize; }
-.editor, .timeline { touch-action: pan-y; }
-.timeline { flex: none; width: 100%; }
+.editor, .bars { touch-action: pan-y; }
+.timeline { position: relative; flex: none; }
+.bars { position: absolute; width: 100%; height: 100%; }
+.tracks { position: absolute; left: 0; cursor: pointer; }
 
 .frame {
   flex: 1;
@@ -112,6 +122,41 @@ canvas { display: block; }
 .stage { flex: 1; min-height: 0; }
 .stage canvas { width: 100%; height: 100%; object-fit: contain; }
 .stage.full { position: fixed; inset: 0; z-index: 10; background: #000; }
+
+/* --- the mixer --- */
+
+.mixer { flex: 1; min-height: 0; display: flex; gap: 12px; }
+.strips { flex: 1; min-width: 0; display: flex; gap: 8px; overflow: auto hidden; scrollbar-width: thin; scrollbar-color: var(--fill) transparent; }
+.strip {
+  flex: none;
+  width: 78px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--viewport);
+  text-align: center;
+}
+.strip.selected { background: var(--track); border-color: var(--dim); }
+.strip.selected .option { border-color: var(--dim); }
+.strip.silent .title { color: var(--dim); }
+.strip .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: bold; }
+.strip .info { height: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; line-height: 12px; color: var(--dim); }
+.pan { position: relative; height: 18px; border-radius: 4px; background: var(--fill); cursor: ew-resize; touch-action: none; }
+.pan i { position: absolute; top: 2px; bottom: 2px; width: 2px; margin-left: -1px; background: var(--text); }
+.pan::before { content: ""; position: absolute; left: 50%; top: 6px; bottom: 6px; width: 1px; background: var(--dim); }
+.fader { position: relative; flex: 1; min-height: 60px; margin: 7px 0; cursor: ns-resize; touch-action: none; }
+.meter { position: absolute; inset: 0 21px; border-radius: 3px; background: linear-gradient(to top, #3f3f46, #a1a1aa 75%, #fff); overflow: hidden; }
+.meter i { position: absolute; inset: 0; background: var(--fill); transform-origin: top; }
+.zero { position: absolute; left: 8px; right: 8px; height: 1px; background: var(--dim); }
+.knob { position: absolute; left: 6px; right: 6px; height: 14px; margin-bottom: -7px; border: 1px solid var(--background); border-radius: 4px; background: var(--text); }
+.knob::after { content: ""; position: absolute; left: 4px; right: 4px; top: 5px; height: 2px; background: var(--background); }
+.switches { display: flex; gap: 4px; }
+.switches .option { height: 24px; margin: 0; font-weight: bold; }
+.switches .option[aria-pressed="true"] { background: var(--text); color: var(--background); }
+.switches .mute[aria-pressed="true"] { background: var(--error); color: var(--text); }
 
 /* --- the panel on the right --- */
 
@@ -140,7 +185,8 @@ canvas { display: block; }
 .group .caption { flex: 1; min-width: 0; height: 19px; line-height: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .help { margin-top: 5px; font-size: 10px; line-height: 12px; color: var(--dim); }
 .note { margin-top: 16px; color: var(--dim); }
-.button { margin-top: 16px; }
+.button { display: flex; gap: 8px; margin-top: 16px; }
+.palette { flex: 1; height: 28px; border: 1px solid var(--border); border-radius: 4px; }
 
 .slider { display: flex; height: 28px; margin-top: 12px; }
 .bar { position: relative; flex: 1; border-radius: 4px; background: var(--track); overflow: hidden; cursor: ew-resize; touch-action: pan-y; }
@@ -177,6 +223,9 @@ canvas { display: block; }
 .options.long .option { flex: 1 1 auto; }
 .option[aria-checked="true"] { background: var(--fill-hot); color: var(--text); font-weight: bold; }
 
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 12px; }
+.chips .option { flex: none; min-width: 34px; max-width: 150px; height: 26px; margin: 0; padding: 0 9px; overflow: hidden; text-overflow: ellipsis; }
+
 .field { display: flex; align-items: center; margin-top: 12px; color: var(--muted); }
 .field span { flex: none; width: 70px; }
 .field input, .field select {
@@ -202,7 +251,12 @@ canvas { display: block; }
   border-radius: 6px;
   background: var(--sidebar);
   box-shadow: 0 8px 24px rgb(0 0 0 / 60%);
+  max-height: calc(100dvh - 16px);
+  overflow: hidden auto;
 }
+.swatches { display: grid; grid-template-columns: repeat(4, 60px); gap: 6px; padding: 8px; }
+.swatch { height: 28px; border-radius: 4px; }
+.swatch[aria-current] { outline: 2px solid var(--text); outline-offset: 1px; }
 .menu hr { margin: 4px 0; border: 0; border-top: 1px solid var(--border); }
 .item, .files button { display: block; width: 100%; padding: 6px 8px; border-radius: 4px; text-align: left; }
 
@@ -225,9 +279,12 @@ dialog > p { margin-top: 12px; color: var(--muted); }
 @media (hover: hover) {
   .arrow:not(:disabled):hover { color: var(--text); }
   .pill:hover { border-color: var(--dim); color: var(--text); }
+  .record[aria-pressed="true"]:hover { border-color: var(--error); color: var(--text); }
+  .tools .option:not(:disabled):hover { border-color: var(--dim); color: var(--text); }
   .pill.primary:hover { border-color: var(--muted); background: var(--muted); color: var(--background); }
   .text:hover { color: var(--error); }
   .slider:hover .fill { background: var(--fill-hot); }
+  .swatch:hover, .palette:hover { filter: brightness(1.25); }
   .item:hover, .files button:hover { background: var(--fill); }
 }
 
@@ -249,7 +306,11 @@ dialog > p { margin-top: 12px; color: var(--muted); }
   main { flex-direction: column; }
   .content { flex: none; gap: 12px; padding: 12px; }
   .graph { flex: none; height: 180px; }
+  .writer { flex: none; }
+  .tools > div { margin-right: 4px; }
+  .tools .option { padding: 0 8px; }
   .pattern { flex: none; height: 380px; }
+  .mixer { flex: none; height: 420px; }
   .frame { flex: none; aspect-ratio: 16 / 10.5; }
   .sidebar { width: 100%; border-left: 0; border-top: 1px solid var(--border); }
   .scroll { overflow: visible; }

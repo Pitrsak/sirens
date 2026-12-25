@@ -3,7 +3,7 @@
 const N = 2048;
 const SCOPE_VIEW = 512;
 const DB_FLOOR = -90;
-const FALL_DB = 1.3; // how much a peak in the spectrum may fall per frame, so it does not flicker
+const FALL_DB = 1.3; // how much a peak in the spectrum may fall in 1/30 s, so it does not flicker
 
 const db = (amplitude: number) => 20 * Math.log10(Math.max(amplitude, 1e-9));
 const unit = (level: number) => Math.min(1, Math.max(0, (level + 60) / 60));
@@ -17,8 +17,8 @@ export class Analyzer {
   // Hann window: fades the ends of the piece, sharp edges would blur the spectrum
   private readonly window = Float32Array.from({ length: N }, (_, n) => 0.5 - 0.5 * Math.cos((2 * Math.PI * n) / (N - 1)));
 
-  /** Call once per frame. */
-  update(node: AnalyserNode) {
+  /** Call once per frame; `steps` = its length in 1/30 s. */
+  update(node: AnalyserNode, steps = 1) {
     this.sampleRate = node.context.sampleRate;
     node.getFloatTimeDomainData(this.samples);
     for (let n = 0; n < N; n++) this.re[n] = this.samples[n] * this.window[n];
@@ -28,7 +28,7 @@ export class Analyzer {
     const scale = 2 / ((N - 1) / 2);
     for (let k = 0; k < N / 2; k++) {
       const level = db(scale * Math.hypot(this.re[k], this.im[k]));
-      this.spectrum[k] = Math.max(level, DB_FLOOR, this.spectrum[k] - FALL_DB);
+      this.spectrum[k] = Math.max(level, DB_FLOOR, this.spectrum[k] - FALL_DB * steps);
     }
   }
 

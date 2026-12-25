@@ -38,7 +38,7 @@ fn notes_start_on_the_exact_sample() {
     let mut e = load(&song(OSC, "[[4,69,4,127]]"));
     e.play(Mode::Once, 0);
     let x = render(&mut e, 30000, 128);
-    let first = x.iter().position(|v| *v != 0.0).unwrap();
+    let first = x.iter().position(|v| *v != 0.0).unwrap() - Engine::LATENCY;
     assert!((24000..24003).contains(&first), "started at {first}");
 }
 
@@ -197,4 +197,188 @@ fn a_change_of_notes_keeps_playing_and_leaves_the_sound_alone() {
     render(&mut e, 4800, 128);
     assert!(peak(&render(&mut e, 24000, 128)) > 0.01);
     assert!(e.position() > tick);
+}
+
+// --- many tracks and patterns ---
+
+/// Tracks that hold one note for the first bar; `mix` is the mixer of each.
+fn band(mixes: &[&str]) -> String {
+    let tracks: Vec<_> = mixes.iter().map(|mix| format!(
+        r#"{{"instrument":{{"Attack":0.001,"Sustain":1,"Volume":0.2}},"blocks":[{OSC}],
+        "patterns":{{"A":{{"notes":[[0,69,16,127]]}}}},"arrangement":{{"0":"A"}},{mix}}}"#)).collect();
+    format!(r#"{{"tempo":120,"tracks":[{}]}}"#, tracks.join(","))
+}
+
+/// Plays the song from the start: left and right.
+fn stereo(json: &str, samples: usize) -> [Vec<f32>; 2] {
+    let mut e = load(json);
+    e.set_master(1.0);
+    let (mut l, mut r, mut dry) = (vec![0.0; 4800], vec![0.0; 4800], vec![0.0; 4800]);
+    e.process(&mut l, &mut r, &mut dry); // the volume settles
+    e.play(Mode::Once, 0);
+    let (mut l, mut r, mut dry) = (vec![0.0; samples], vec![0.0; samples], vec![0.0; samples]);
+    e.process(&mut l, &mut r, &mut dry);
+    [l, r]
+}
+
+#[test]
+fn a_song_can_have_many_tracks() {
+    let mut mixes = vec![r#""muted":true"#; 40];
+    let [silent, _] = stereo(&band(&mixes), 24000);
+    assert_eq!(peak(&silent), 0.0);
+    mixes[39] = r#""muted":false"#;
+    let [x, _] = stereo(&band(&mixes), 24000);
+    assert!(peak(&x) > 0.03, "the 40th track is silent");
+}
+
+#[test]
+fn patterns_behind_h_play_and_keep_their_place() {
+    let json = |patterns: &str| format!(
+        r#"{{"tempo":120,"tracks":[{{"id":1,"blocks":[{OSC}],"current":"AB","patterns":{{{patterns}}},"arrangement":{{"0":"AB"}}}}]}}"#);
+    let long = r#""AB":{"bars":16,"notes":[[240,60,8]]}"#; // a note in the last bar
+    let mut e = load(&json(long));
+    e.play(Mode::Loop, 0);
+    let x = render(&mut e, 32 * 48000, 128);
+    assert_eq!(peak(&x[..30 * 48000]), 0.0);
+    assert!(peak(&x[30 * 48000..]) > 0.01);
+    // others appear in front of it and it is still the one being edited
+    e.sync(json(&format!(r#""A":{{"notes":[]}},"B":{{"notes":[]}},{long}"#)).as_bytes()).unwrap();
+    e.play(Mode::Loop, 0);
+    assert!(peak(&render(&mut e, 32 * 48000, 128)[30 * 48000..]) > 0.01);
+}
+
+// --- the mixer ---
+
+#[test]
+fn volume_and_pan() {
+    let [l, r] = stereo(&band(&[r#""mix":{}"#]), 24000);
+    let middle = peak(&l);
+    assert_eq!(l, r);
+    let [l, r] = stereo(&band(&[r#""mix":{"values":{"Volume":-6.0206}}"#]), 24000);
+    assert!((peak(&l) / middle - 0.5).abs() < 0.001 && l == r);
+    let [l, r] = stereo(&band(&[r#""mix":{"values":{"Pan":-100}}"#]), 24000);
+    assert!((peak(&l) / middle - 2f32.sqrt()).abs() < 0.001 && peak(&r) < 1e-6);
+    let [l, r] = stereo(&band(&[r#""mix":{"values":{"Volume":-48}}"#]), 24000);
+    assert!(peak(&l) == 0.0 && peak(&r) == 0.0);
+}
+
+#[test]
+fn solo_silences_the_others() {
+    let left = r#""mix":{"values":{"Pan":-100}}"#;
+    let right = r#""mix":{"values":{"Pan":100},"solo":true}"#;
+    let [l, r] = stereo(&band(&[left, right]), 24000);
+    assert!(peak(&l) < 1e-6 && peak(&r) > 0.03);
+}
+
+#[test]
+fn mute_and_solo_while_playing_do_not_click() {
+    let mut e = load(&band(&[r#""id":1"#]));
+    e.play(Mode::Loop, 0);
+    let usual = jump(&render(&mut e, 24000, 128)[4800..]);
+    for muted in [true, false] {
+        e.sync(format!(r#"{{"tempo":120,"tracks":[{{"id":1,"muted":{muted}}}]}}"#).as_bytes()).unwrap();
+        let x = render(&mut e, 9600, 128);
+        assert!(jump(&x) < 1.5 * usual, "{} > {usual}", jump(&x));
+        assert_eq!(peak(&x[4800..]) == 0.0, muted);
+    }
+}
+
+#[test]
+fn a_track_ducks_when_another_plays() {
+    let kick = r#""muted":true"#; // also a silent one
+    let [plain, _] = stereo(&band(&[kick, r#""mix":{}"#]), 48000);
+    let [x, _] = stereo(&band(&[kick, r#""mix":{"duck_by":1,"values":{"Duck":1,"Recover":0.5}}"#]), 48000);
+    let part = |x: &[f32], from: f64| peak(&x[(from * SR) as usize..][..2400]);
+    assert!(part(&x, 0.01) < 0.05 * part(&plain, 0.01));
+    let halfway = part(&x, 0.23) / part(&plain, 0.23);
+    assert!((0.3..0.7).contains(&halfway), "{halfway}");
+    assert_eq!(part(&x, 0.8), part(&plain, 0.8));
+}
+
+#[test]
+fn the_mixer_can_be_automated() {
+    let mix = r#""mix":{"automation":{"Pan":{"0":-100,"1":100}}}"#;
+    let [l, r] = stereo(&band(&[mix]), 90000);
+    assert!(peak(&l[2400..7200]) > 5.0 * peak(&r[2400..7200]));
+    assert!(peak(&r[84000..]) > 3.0 * peak(&l[84000..]));
+}
+
+#[test]
+fn the_limiter_keeps_loud_songs_clean_and_quiet_ones_untouched() {
+    let quiet = band(&[r#""mix":{}"#]);
+    let [one, _] = stereo(&quiet, 48000);
+    let many = vec![r#""mix":{"values":{"Volume":6}}"#; 20]; // 40 times as loud
+    let [x, _] = stereo(&band(&many), 48000);
+    assert!(peak(&one) < 0.3);
+    let loudest = peak(&x);
+    assert!((0.9..0.967).contains(&loudest), "{loudest}");
+    // the same shape, only the size differs: nothing is cut off
+    let (a, b) = (&one[24000..43200], &x[24000..43200]);
+    let scale = peak(b) / peak(a);
+    let worst = a.iter().zip(b).fold(0f32, |m, (a, b)| m.max((a * scale - b).abs()));
+    assert!(worst < 0.03, "bent by {worst}");
+}
+
+#[test]
+fn levels_say_which_track_sounds() {
+    let mut e = load(&band(&[r#""muted":true"#, r#""mix":{}"#]));
+    e.play(Mode::Once, 0);
+    render(&mut e, 4800, 128);
+    assert!(e.take_level(0) == 0.0 && e.take_level(1) > 0.05 && e.take_level(1) == 0.0);
+    assert_eq!(e.take_level(99), 0.0);
+    assert_eq!(e.take_reduction(), 1.0);
+}
+
+/// Where a sound starts after silence, in samples.
+fn starts(x: &[f32]) -> Vec<usize> {
+    let mut last = -10000;
+    let mut found = Vec::new();
+    for (i, v) in x.iter().enumerate() {
+        if v.abs() > 1e-3 {
+            if i as i64 - last > 2000 {
+                found.push(i - Engine::LATENCY);
+            }
+            last = i as i64;
+        }
+    }
+    found
+}
+
+#[test]
+fn counting_in_clicks_for_a_bar_and_then_plays() {
+    let mut e = load(&song(OSC, "[[0,69,1,127]]"));
+    e.count_in(1);
+    let x = render(&mut e, 24000, 128);
+    assert!((e.position() + 36.0).abs() < 0.01, "at {}", e.position());
+    let rest = render(&mut e, 24000 * 6, 128);
+    let near = |a: &[usize], b: &[usize]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.abs_diff(*b) < 40);
+    let all = starts(&[x, rest].concat());
+    // four clicks, then the note without them
+    assert!(near(&all, &[0, 24000, 48000, 72000, 96000]), "{all:?}");
+}
+
+#[test]
+fn the_metronome_clicks_only_when_on_and_only_in_the_speakers() {
+    let mut e = load(&song(OSC, "[]"));
+    e.play(Mode::Loop, 0);
+    assert_eq!(peak(&render(&mut e, 96000, 128)), 0.0);
+    e.set_click(true);
+    let mut dry = vec![0.0; 96000];
+    let (mut l, mut r) = (dry.clone(), dry.clone());
+    e.process(&mut l, &mut r, &mut dry);
+    assert_eq!(starts(&l).len(), 4);
+    assert_eq!(peak(&dry), 0.0);
+}
+
+#[test]
+fn the_position_is_exact() {
+    let mut e = load(&song(OSC, "[]"));
+    e.play(Mode::Loop, 0);
+    for size in [128, 1000, 77, 48000] {
+        let before = e.position();
+        render(&mut e, size, 128);
+        // 120 BPM: 24 ticks a second
+        let moved = (e.position() - before).rem_euclid(48.0);
+        assert!((moved - size as f64 / 2000.0).abs() < 1e-3, "{moved} after {size}");
+    }
 }

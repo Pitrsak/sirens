@@ -1,23 +1,50 @@
 /**
  * The picture that reacts to music, made of layers from top to bottom like the blocks of a sound.
- * Shapes are drawn on a small canvas and added to the picture; effects are shaders on the GPU.
+ * Simple shapes are drawn on a small canvas and added to the picture, everything else runs on the GPU.
  *
  * Every frame starts from the last one when there is a Feedback layer, otherwise from black.
  * Glow is only added to what is shown, not to what is remembered, or everything would turn white.
+ *
+ * All sizes are for a picture of 640 x 360. It is drawn 1x to 3x finer, as the screen and the GPU allow.
+ * Speeds are per 1/30 s ("a step"), whatever the frame rate is.
  */
 
 import { REACT } from "./catalog";
 import type { Analyzer } from "./analyzer";
+import { Fluid } from "./fluid";
+import { Gpu, type Options, type Target } from "./gpu";
+import { paletteOf } from "./palettes";
+import { HEIGHT, WIDTH, type Program } from "./shaders";
 import type { Layer, Values } from "./song";
 
-export const WIDTH = 640;
-export const HEIGHT = 360;
+const STEP = 1 / 30;
 const SPECTRUM_POINTS = 96;
-const BEAT_RISE = 1.25; // a beat = bass at least 25 % over its average
+const BEAT_RISE = 0.45; // a beat = tones jump up at least this much of the strongest recent jump
 const BEAT_GAP = 0.18; // shortest time between two beats (s)
-const BEAT_FALL = 0.85; // what is left of a beat after one frame
+const BEAT_FALL = 0.85; // what is left of a beat after one step
 const MAX_PARTICLES = 800;
+const MAX_SCALE = 3;
 const TAU = 2 * Math.PI;
+
+const clamp = (x: number) => Math.min(1, Math.max(0, x));
+
+/**
+ * Loudness on a scale of what was just playing: 0 = the quietest, 1 = the loudest of the last seconds.
+ * Music moves only a little on a scale from silence to the limit; like this a kick is always a kick.
+ */
+class Punch {
+  value = 0;
+  private lo = 1;
+  private hi = 0;
+
+  update(x: number, dt: number) {
+    this.hi = Math.max(x, this.hi - 0.05 * dt);
+    this.lo = Math.min(x, this.lo + 0.05 * dt);
+    const part = clamp((x - this.lo) / Math.max(0.15, this.hi - this.lo));
+    const now = clamp(x / 0.3) * (0.3 * x + 0.7 * part * part);
+    this.value = Math.max(now, this.value * Math.exp(-7 * dt));
+  }
+}
 
 /** What the layers know about the sound of one frame, all 0..1. */
 export class Features {
@@ -29,7 +56,12 @@ export class Features {
   wave: Float32Array = new Float32Array(512);
   readonly spectrum = new Float32Array(SPECTRUM_POINTS);
   time = 0;
-  private average = 0;
+  /** True only in the frame where a beat starts. */
+  struck = false;
+  private readonly punches = { Level: new Punch(), Bass: new Punch(), Mid: new Punch(), High: new Punch() };
+  private readonly before = new Float32Array(SPECTRUM_POINTS);
+  private jump = 0;
+  private topJump = 0;
   private lastBeat = -1;
 
   update(analyzer: Analyzer, dt: number) {
@@ -37,14 +69,38 @@ export class Features {
     [this.bass, this.mid, this.high] = analyzer.bands();
     this.level = Math.min(1, Math.max(0, (analyzer.peakDb() + 60) / 60));
     this.wave = analyzer.scope();
-    for (let i = 0; i < SPECTRUM_POINTS; i++) this.spectrum[i] = analyzer.at(40 * 300 ** (i / (SPECTRUM_POINTS - 1)));
-    if (this.bass > this.average * BEAT_RISE + 0.05 && this.time - this.lastBeat > BEAT_GAP) {
+    // Something was hit when many tones get louder at once. It also works in loud songs, where the
+    // bass never stops. Low tones count more: kicks matter more than hats.
+    this.jump *= 0.5 ** (dt / STEP);
+    for (let i = 0; i < SPECTRUM_POINTS; i++) {
+      this.spectrum[i] = analyzer.at(40 * 300 ** (i / (SPECTRUM_POINTS - 1)));
+      this.jump += (Math.max(0, this.spectrum[i] - this.before[i]) * (i < SPECTRUM_POINTS / 3 ? 2 : 0.5)) / SPECTRUM_POINTS;
+      this.before[i] = this.spectrum[i];
+    }
+    this.topJump = Math.max(this.jump, this.topJump * Math.exp(-0.3 * dt));
+    this.struck = this.jump > Math.max(0.025, this.topJump * BEAT_RISE) && this.time - this.lastBeat > BEAT_GAP;
+    if (this.struck) {
       this.beat = 1;
       this.lastBeat = this.time;
     } else {
-      this.beat *= BEAT_FALL;
+      this.beat *= BEAT_FALL ** (dt / STEP);
     }
-    this.average = 0.9 * this.average + 0.1 * this.bass;
+    this.punches.Level.update(this.level, dt);
+    this.punches.Bass.update(this.bass, dt);
+    this.punches.Mid.update(this.mid, dt);
+    this.punches.High.update(this.high, dt);
+  }
+
+  /** The same as `drive`, but against what was just playing: stronger and also good for quiet songs. */
+  punch(values: Values): number {
+    const source = REACT[Math.round(values["React to"])];
+    if (source === "None") return 0;
+    return (source === "Beat" ? this.beat : this.punches[source as "Bass"].value) * values.Reaction;
+  }
+
+  /** Bass, mid, high and beat for the GPU. */
+  get hear() {
+    return [this.punches.Bass.value, this.punches.Mid.value, this.punches.High.value, this.beat];
   }
 
   /** How strongly a layer reacts, 0..2. */
@@ -75,13 +131,16 @@ interface Particle {
   dy: number;
   life: number;
 }
-type Pen = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
-type Shape = (g: Pen, v: Values, f: Features, particles: Particle[]) => void;
+type Pen = CanvasRenderingContext2D;
+/** `steps` = how many steps of 1/30 s this frame takes. */
+type Shape = (g: Pen, v: Values, f: Features, particles: Particle[], steps: number) => void;
 
-// positions are pixels, and the middle of a pixel is at .5
+// Positions are pixels, and the middle of a pixel is at .5. A finer picture does not need whole ones.
+const place = (g: Pen, x: number) => (g.getTransform().a > 1 ? x : Math.trunc(x)) + 0.5;
+
 function polyline(g: Pen, points: [number, number][], closed: boolean, v: Values) {
   g.beginPath();
-  for (const [x, y] of points) g.lineTo(Math.trunc(x) + 0.5, Math.trunc(y) + 0.5);
+  for (const [x, y] of points) g.lineTo(place(g, x), place(g, y));
   if (closed) g.closePath();
   g.strokeStyle = css(colour(v));
   const width = Math.round(v.Line);
@@ -92,7 +151,7 @@ function polyline(g: Pen, points: [number, number][], closed: boolean, v: Values
 
 function dot(g: Pen, x: number, y: number, radius: number, fill: string) {
   g.beginPath();
-  g.arc(Math.trunc(x) + 0.5, Math.trunc(y) + 0.5, Math.trunc(radius) + 0.5, 0, TAU);
+  g.arc(place(g, x), place(g, y), place(g, radius), 0, TAU);
   g.fillStyle = fill;
   g.fill();
 }
@@ -128,9 +187,9 @@ const SHAPES: Record<string, Shape> = {
     }
   },
 
-  Particles(g, v, f, particles) {
+  Particles(g, v, f, particles, steps) {
     const drive = v["React to"] >= 1 ? f.drive(v) : 0.5; // without a reaction a steady stream
-    const born = Math.min(Math.trunc(v.Amount * 40 * drive), MAX_PARTICLES - particles.length);
+    const born = Math.min(Math.trunc(v.Amount * 40 * drive * steps + Math.random()), MAX_PARTICLES - particles.length);
     for (let i = 0; i < born; i++) {
       const angle = Math.random() * TAU;
       const speed = (0.3 + 0.7 * Math.random()) * v.Speed;
@@ -141,9 +200,9 @@ const SHAPES: Record<string, Shape> = {
     const rgb = colour(v);
     let alive = 0;
     for (const p of particles) {
-      p.x += p.dx;
-      p.y += p.dy;
-      p.life *= v.Life;
+      p.x += p.dx * steps;
+      p.y += p.dy * steps;
+      p.life *= v.Life ** steps;
       if (p.life <= 0.05) continue;
       particles[alive++] = p;
       dot(g, p.x, p.y, Math.round(v.Size), css(rgb, p.life));
@@ -163,95 +222,62 @@ const SHAPES: Record<string, Shape> = {
   },
 };
 
-// --- effects, small programs for the GPU ---
+// --- the painter ---
 
-// `x` is the pixel being computed, row 0 is the top. `at` reads the picture anywhere, `px` one pixel.
-const HEAD = `#version 300 es
-precision highp float;
-precision highp int;
-uniform sampler2D image;
-uniform vec4 a, b;
-out vec4 color;
-const vec2 S = vec2(${WIDTH}, ${HEIGHT});
-vec3 at(vec2 p) { return texture(image, (p + 0.5) / S).rgb; }
-vec3 px(vec2 p) { return texelFetch(image, ivec2(p), 0).rgb; }
-`;
-const PROGRAMS = {
-  add: "vec3 f(vec2 x) { return px(x); }",
-  clip: "vec3 f(vec2 x) { return clamp(px(x), 0.0, 1.0); }",
-  show: "vec3 f(vec2 x) { return px(vec2(x.x, S.y - 1.0 - x.y)); }",
-  feedback: `vec3 f(vec2 x) { // a = turn and zoom, fade
-    vec2 d = x - S / 2.0;
-    vec2 p = S / 2.0 + vec2(a.x * d.x - a.y * d.y, a.y * d.x + a.x * d.y);
-    bool inside = all(greaterThan(p, vec2(-0.5))) && all(lessThan(p, S - 0.5));
-    return inside ? at(p) * a.z : vec3(0.0);
-  }`,
-  mirror: `vec3 f(vec2 x) { // a = left-right, top-bottom
-    if (a.x > 0.5 && x.x >= S.x / 2.0) x.x = S.x - 1.0 - x.x;
-    if (a.y > 0.5 && x.y >= S.y / 2.0) x.y = S.y - 1.0 - x.y;
-    return px(x);
-  }`,
-  warp: `vec3 f(vec2 x) { // a = amount, waves, phase
-    float turn = 6.2831853 * a.y;
-    vec2 p = x + a.x * vec2(sin(turn * x.y / S.y + a.z), sin(turn * x.x / S.x + a.z * 1.3));
-    vec2 u = mod((p + 0.5) / S, 2.0);
-    return texture(image, 1.0 - abs(1.0 - u)).rgb;
-  }`,
-  split: `vec3 f(vec2 x) { // a = shift
-    return vec3(px(vec2(mod(x.x - a.x, S.x), x.y)).r, px(x).g, px(vec2(mod(x.x + a.x, S.x), x.y)).b);
-  }`,
-  // a.xy = size of the small picture; averages the pixels under each of its own
-  shrink: `vec3 f(vec2 x) {
-    vec3 sum = vec3(0.0);
-    for (int i = 0; i < 64; i++) {
-      vec2 part = (vec2(i % 8, i / 8) + 0.5) / 8.0;
-      sum += at((x + part) / a.xy * S - 0.5);
+/** What a layer remembers from frame to frame. */
+class Memory {
+  readonly particles: Particle[] = [];
+  /** Time of its movement: runs faster when the music is strong. */
+  phase = 0;
+  /** Radius of waves on their way out, below 0 = none. */
+  readonly waves = [-1, -1, -1, -1];
+  fluid: Fluid | null = null;
+  private armed = true;
+  private waited = 0;
+
+  /** True when something in the music starts: a beat, or the chosen band jumping up. */
+  hit(v: Values, f: Features, dt: number): boolean {
+    this.waited += dt;
+    const source = REACT[Math.round(v["React to"])];
+    if (source === "Beat") return f.struck;
+    if (source === "None") {
+      if (this.waited < 2) return false;
+      this.waited = 0;
+      return true;
     }
-    return sum / 64.0;
-  }`,
-  blocks: "vec3 f(vec2 x) { return px(floor(x * a.xy / S)); }",
-  smooth_: "vec3 f(vec2 x) { return at(min((x + 0.5) * a.xy, a.xy * S - 0.5) - 0.5); }",
-  tint: `vec3 f(vec2 x) { // a = dark colour, amount; b = light colour
-    vec3 c = px(x);
-    float lum = clamp((c.r + c.g + c.b) / 3.0, 0.0, 1.0);
-    return mix(c, mix(a.rgb, b.rgb, lum) * lum, a.w);
-  }`,
-  blur: `vec3 f(vec2 x) { // a = direction, sigma, strength; b = size of the picture
-    vec3 sum = vec3(0.0);
-    float weights = 0.0;
-    int reach = int(ceil(a.z * 4.0));
-    for (int i = -reach; i <= reach; i++) {
-      float w = exp(-0.5 * float(i * i) / (a.z * a.z));
-      vec2 p = x + float(i) * a.xy;
-      p = b.xy - 1.0 - abs(b.xy - 1.0 - abs(p)); // reflect at the edges
-      sum += w * px(clamp(p, vec2(0.0), b.xy - 1.0));
-      weights += w;
-    }
-    return sum / weights * a.w;
-  }`,
-};
-type Program = keyof typeof PROGRAMS;
-type Vec = [number, number?, number?, number?];
-interface Target {
-  texture: WebGLTexture;
-  frame: WebGLFramebuffer;
+    const level = v.Reaction ? f.punch(v) / v.Reaction : 0;
+    if (level < 0.4) this.armed = true;
+    if (!this.armed || level < 0.6 || this.waited < BEAT_GAP) return false;
+    this.armed = false;
+    this.waited = 0;
+    return true;
+  }
 }
+
+const between = (lo: number, hi: number) => lo + Math.random() * (hi - lo);
 
 export class Painter {
   readonly features = new Features();
+  /** Called when the picture gets finer or coarser. */
+  onsize: (width: number, height: number) => void = () => {};
   private readonly gl: WebGL2RenderingContext | null;
-  private readonly programs = new Map<Program, { program: WebGLProgram; a: WebGLUniformLocation | null; b: WebGLUniformLocation | null }>();
+  private gpu: Gpu | null = null;
   private readonly pen: Pen;
   private shape: WebGLTexture | null = null;
-  // the picture and a spare one for effects, what is remembered, the glow, two for blurring
-  private targets: Target[] = [];
-  private readonly particles = new Map<number, Particle[]>();
+  private readonly memories = new Map<number, Memory>();
+  // the picture and a spare one for effects, what is remembered, the glow
+  private large: Target[] = [];
+  // two for blurring, always 640 x 360
+  private small: Target[] = [];
+  private scale = 0;
+  private limit = MAX_SCALE;
+  private wanted = 0;
+  private settling = 0;
+  private pace: number[] = [];
+  private paceBefore = 0;
 
   constructor(readonly canvas: HTMLCanvasElement) {
-    [canvas.width, canvas.height] = [WIDTH, HEIGHT];
-    const small = document.createElement("canvas");
-    [small.width, small.height] = [WIDTH, HEIGHT];
-    this.pen = small.getContext("2d", { alpha: false })!;
+    this.pen = document.createElement("canvas").getContext("2d", { alpha: false })!;
     this.gl = canvas.getContext("webgl2", { alpha: false, antialias: false });
     if (!this.gl) return;
     this.setup();
@@ -260,146 +286,263 @@ export class Painter {
   }
 
   private setup() {
-    const gl = this.gl!;
-    // 16-bit colours keep long trails smooth; 8 bits work too
-    const float = gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float");
-    const texture = (deep: boolean) => {
-      const t = gl.createTexture()!;
-      gl.bindTexture(gl.TEXTURE_2D, t);
-      gl.texStorage2D(gl.TEXTURE_2D, 1, deep ? gl.RGBA16F : gl.RGBA8, WIDTH, HEIGHT);
-      for (const side of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, side, gl.LINEAR);
-      for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, side, gl.CLAMP_TO_EDGE);
-      return t;
-    };
-    this.programs.clear();
-    this.shape = texture(false);
-    this.targets = Array.from({ length: 6 }, () => {
-      const target = { texture: texture(!!float), frame: gl.createFramebuffer()! };
-      gl.bindFramebuffer(gl.FRAMEBUFFER, target.frame);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target.texture, 0);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-      return target;
-    });
-    gl.bindVertexArray(gl.createVertexArray());
-    gl.blendFunc(gl.ONE, gl.ONE);
+    this.gpu = new Gpu(this.gl!);
+    this.memories.clear();
+    this.small = [0, 1].map(() => this.gpu!.target(WIDTH, HEIGHT));
+    this.large = [];
+    this.scale = 0;
+    this.resize(1);
   }
 
-  private program(name: Program) {
-    const known = this.programs.get(name);
-    if (known) return known;
-    const gl = this.gl!;
-    const program = gl.createProgram();
-    const sources = [
-      [gl.VERTEX_SHADER, "#version 300 es\nvoid main() { gl_Position = vec4(gl_VertexID == 1 ? 3 : -1, gl_VertexID == 2 ? 3 : -1, 0, 1); }"],
-      [gl.FRAGMENT_SHADER, `${HEAD}${PROGRAMS[name]}\nvoid main() { color = vec4(f(floor(gl_FragCoord.xy)), 1.0); }`],
-    ] as const;
-    for (const [type, source] of sources) {
-      const shader = gl.createShader(type)!;
-      gl.shaderSource(shader, source);
-      gl.compileShader(shader);
-      gl.attachShader(program, shader);
-    }
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) {
-      const logs = gl.getAttachedShaders(program)!.map((s) => gl.getShaderInfoLog(s));
-      throw new Error(`Shader ${name}: ${logs.join(" ")}`);
-    }
-    const made = { program, a: gl.getUniformLocation(program, "a"), b: gl.getUniformLocation(program, "b") };
-    this.programs.set(name, made);
-    return made;
+  private resize(scale: number) {
+    const gpu = this.gpu!;
+    if (scale === this.scale) return;
+    this.scale = scale;
+    const [width, height] = [WIDTH * scale, HEIGHT * scale];
+    const old = this.large;
+    for (const canvas of [this.canvas, this.pen.canvas]) [canvas.width, canvas.height] = [width, height];
+    this.pen.setTransform(scale, 0, 0, scale, 0, 0);
+    this.large = [0, 1, 2, 3].map(() => gpu.target(width, height));
+    if (old.length) gpu.run("copy", old[2].texture, this.large[2]); // trails go on
+    old.forEach((t) => gpu.free(t));
+    this.gl!.deleteTexture(this.shape);
+    this.shape = gpu.texture(width, height, false);
+    this.settling = 12;
+    this.onsize(width, height);
   }
 
-  /** Runs a program over `to` (null = the screen), or over its corner of the given size. */
-  private run(name: Program, from: WebGLTexture, to: Target | null, options: { a?: Vec; b?: Vec; add?: boolean; size?: [number, number] } = {}) {
-    const gl = this.gl!;
-    const { program, a, b } = this.program(name);
-    const full = (v: Vec = [0]) => [0, 1, 2, 3].map((i) => v[i] ?? 0);
-    gl.useProgram(program);
-    gl.uniform4fv(a, full(options.a));
-    gl.uniform4fv(b, full(options.b));
-    gl.bindTexture(gl.TEXTURE_2D, from);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, to?.frame ?? null);
-    gl.viewport(0, 0, ...(options.size ?? [WIDTH, HEIGHT]));
-    if (options.add) gl.enable(gl.BLEND);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.disable(gl.BLEND);
+  /** As fine as the place on the screen, but coarser when the GPU cannot keep up. */
+  private adapt(dt: number) {
+    const wanted = Math.ceil((this.canvas.clientHeight * devicePixelRatio) / HEIGHT - 0.2);
+    if (wanted !== this.wanted) {
+      this.wanted = wanted;
+      this.pace = [];
+      this.paceBefore = 0;
+    }
+    // the first frames after a change are slow for other reasons
+    if (this.settling > 0) this.settling--;
+    else this.pace.push(dt);
+    if (this.pace.length >= 12 && this.pace.reduce((sum, x) => sum + x) > 1) {
+      const usual = this.pace.sort((a, b) => a - b)[this.pace.length >> 1];
+      this.pace = [];
+      if (this.paceBefore && usual > this.paceBefore * 0.85) {
+        // it did not help, so something else is slow (a phone saving its battery shows 30 frames anyway)
+        this.limit = MAX_SCALE;
+        this.paceBefore = Infinity;
+      } else if (usual > 1 / 40 && this.scale > 1 && this.paceBefore !== Infinity) {
+        this.limit = this.scale - 1;
+        this.paceBefore = usual;
+      } else if (this.paceBefore !== Infinity) {
+        this.paceBefore = 0;
+      }
+    }
+    this.resize(Math.max(1, Math.min(this.limit, MAX_SCALE, wanted)));
   }
 
   render(layers: Layer[], analyzer: Analyzer, dt: number) {
-    const { gl, features: f, pen } = this;
+    const { gl, gpu, features: f, pen } = this;
     f.update(analyzer, dt);
-    if (!gl || gl.isContextLost()) return;
+    if (!gl || !gpu || gl.isContextLost()) return;
+    this.adapt(dt);
+    const steps = dt / STEP;
     const active = layers.filter((layer) => layer.enabled);
-    for (const id of this.particles.keys()) if (!layers.some((layer) => layer.id === id)) this.particles.delete(id);
+    for (const [id, memory] of this.memories) {
+      if (layers.some((layer) => layer.id === id)) continue;
+      memory.fluid?.free();
+      this.memories.delete(id);
+    }
+    // contrast: quiet tones stay down, strong ones stand out
+    gpu.listen(f.spectrum.map((level) => clamp((level - 0.2) / 0.75) ** 1.7), f.hear);
 
-    const [, , memory, halo, small, small2] = this.targets;
-    let [picture, spare] = this.targets;
-    const clear = (target: Target) => {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, target.frame);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-    };
-    const effect = (name: Program, a: Vec, b?: Vec) => {
-      this.run(name, picture.texture, spare, { a, b });
+    const [, , memory, halo] = this.large;
+    const [small, small2] = this.small;
+    let [picture, spare] = this.large;
+    const effect = (name: Program, options: Options) => {
+      gpu.run(name, picture.texture, spare, options);
       [picture, spare] = [spare, picture];
     };
-    clear(halo);
-    if (active.some(({ layer }) => layer === "Feedback")) this.run("add", memory.texture, picture);
-    else clear(picture);
+    gpu.clear(halo);
+    if (active.some(({ layer }) => layer === "Feedback")) gpu.run("add", memory.texture, picture);
+    else gpu.clear(picture);
 
     for (const { id, layer, values: v } of active) {
+      let m = this.memories.get(id);
+      if (!m) this.memories.set(id, (m = new Memory()));
       if (layer in SHAPES) {
         pen.fillStyle = "#000";
         pen.fillRect(0, 0, WIDTH, HEIGHT);
-        if (!this.particles.has(id)) this.particles.set(id, []);
-        SHAPES[layer](pen, v, f, this.particles.get(id)!);
-        gl.bindTexture(gl.TEXTURE_2D, this.shape);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, pen.canvas as HTMLCanvasElement);
-        this.run("add", this.shape!, picture, { add: true });
+        SHAPES[layer](pen, v, f, m.particles, steps);
+        gpu.upload(this.shape!, pen.canvas);
+        gpu.run("add", this.shape!, picture, { add: true });
         continue;
       }
+      const react = "Reaction" in v ? f.punch(v) : 0;
+      const palette = paletteOf(v.Palette).rgb;
+      const bright = v.Brightness * (0.8 + 0.3 * react);
+      const move = (speed: number, boost = 1.5) => (m.phase += dt * speed * (1 + boost * react));
+      const source = (name: Program, options: Options) =>
+        gpu.run(name, spare.texture, picture, { ...options, palette, add: true });
+
       switch (layer) {
+        case "Flow":
+          source("flow", { a: [Math.round(v.Style), move(v.Speed), react, bright], b: [v.Zoom] });
+          break;
+        case "Gradient":
+          source("gradient", {
+            a: [Math.round(v.Style), move(v.Speed * 4, 2.5), react, bright],
+            b: [v.Warp * (1 + 0.6 * react), v.Sharpness, v.Cycles, (v.Angle * Math.PI) / 180],
+            c: [v.Seed, 0.12 * react],
+          });
+          break;
+        case "Tunnel":
+          source("tunnel", { a: [move(v.Speed, 2), v.Twist, v.Square, v.Brightness], b: [react, f.time * v.Spin] });
+          break;
+        case "Landscape":
+          source("landscape", { a: [move(v.Speed), v.Height, v.Sun, v.Brightness], b: [react] });
+          break;
+        case "Swarm": {
+          const count = Math.round(v.Amount * 1000);
+          // fewer points are brighter, so the cloud as a whole keeps its light
+          const light = v.Brightness * Math.min(1.2, 0.9 * (12000 / count) ** 0.4);
+          gpu.swarm(count, picture, {
+            a: [Math.round(v.Shape), move(v.Speed), react, v.Size], b: [count, v.Spread, light], palette,
+          });
+          break;
+        }
+        case "Ink":
+          if (!gpu.deep) break;
+          this.pour(m, v, react, dt, palette);
+          gpu.run("ink", m.fluid!.carried[0].texture, picture, { a: [v.Brightness], add: true });
+          break;
+        case "Orb":
+          effect("orb", {
+            a: [move(v.Speed, 2), v.Size * (1 + 0.18 * react), v.Waves, v.Glass], b: [react, v.Brightness], palette,
+          });
+          break;
+        case "Black Hole":
+          effect("hole", {
+            a: [v.Size * (1 + 0.12 * react), (v.Tilt * Math.PI) / 180, move(v.Speed), v.Disk],
+            b: [react, (v.Roll * Math.PI) / 180], palette,
+          });
+          break;
+        case "Glass":
+          effect("glass", {
+            a: [Math.round(v.Type), v.Count, v.Refraction * (1 + 1.2 * react), v.Rainbow],
+            b: [(v.Angle * Math.PI) / 180, v.Wobble * 0.2, v.Frost * 0.06, move(0.6)], c: [react],
+          });
+          break;
+        case "Kaleidoscope":
+          effect("kaleidoscope", {
+            a: [Math.round(v.Parts), 0, v.Zoom * (1 + 0.25 * react), move((v.Spin * Math.PI) / 180, 2)],
+          });
+          break;
+        case "Shockwave": {
+          m.waves.forEach((r, i) => (m.waves[i] = r < 0 || r > 2.6 ? -1 : r + v.Speed * dt));
+          if (m.hit(v, f, dt)) m.waves[Math.max(0, m.waves.indexOf(-1))] = 0;
+          if (m.waves.some((r) => r >= 0)) effect("shockwave", { a: m.waves, b: [v.Strength, v.Width, v.Shine] });
+          break;
+        }
+        case "Liquify":
+          if (!gpu.deep) break;
+          this.stir(m, v, react, dt);
+          effect("liquify", { a: [v.Strength], extra: m.fluid!.carried[0].texture });
+          break;
+        case "Film":
+          effect("film", { a: [v.Grain, v.Vignette, v.Contrast, f.time % 60] });
+          break;
         case "Feedback": {
-          const zoom = v.Zoom + 0.05 * f.drive(v);
-          const turn = (v.Spin * Math.PI) / 180;
-          effect("feedback", [Math.cos(turn) / zoom, Math.sin(turn) / zoom, v.Fade]);
+          const zoom = (v.Zoom + 0.05 * f.drive(v)) ** steps;
+          const turn = ((v.Spin * Math.PI) / 180) * steps;
+          effect("feedback", { a: [Math.cos(turn) / zoom, Math.sin(turn) / zoom, v.Fade ** steps] });
           break;
         }
         case "Mirror": {
           const mode = Math.round(v.Mode);
-          effect("mirror", [mode !== 1 ? 1 : 0, mode !== 0 ? 1 : 0]);
+          effect("mirror", { a: [mode !== 1 ? 1 : 0, mode !== 0 ? 1 : 0] });
           break;
         }
         case "Warp":
-          effect("warp", [v.Amount * (1 + f.drive(v)), v.Waves, f.time * v.Speed]);
+          effect("warp", { a: [v.Amount * (1 + f.drive(v)), v.Waves, f.time * v.Speed] });
           break;
         case "RGB Split":
-          effect("split", [Math.trunc(v.Shift * (1 + 2 * f.drive(v)))]);
+          effect("split", { a: [Math.trunc(v.Shift * (1 + 2 * f.drive(v)))] });
           break;
         case "Pixelate": {
           const side = Math.max(1, Math.trunc(v.Size * (1 + f.drive(v))));
           const size: [number, number] = [Math.max(1, Math.floor(WIDTH / side)), Math.max(1, Math.floor(HEIGHT / side))];
-          this.run("shrink", picture.texture, small, { a: size, size });
-          this.run("blocks", small.texture, picture, { a: size });
+          gpu.run("shrink", picture.texture, small, { a: size, size });
+          gpu.run("blocks", small.texture, picture, { a: size });
           break;
         }
         case "Tint":
-          effect("tint", [...hsv(v.Dark % 360, 0.8, 1), v.Amount], hsv(v.Light % 360, 0.6, 1));
+          effect("tint", { a: [...hsv(v.Dark % 360, 0.8, 1), v.Amount], b: hsv(v.Light % 360, 0.6, 1) });
           break;
         case "Glow": {
           // a wide blur looks the same on a 4x smaller picture and costs far less
-          const scale = v.Radius < 4 ? 1 : 4;
-          const size: [number, number] = [WIDTH / scale, HEIGHT / scale];
-          const sigma = v.Radius / scale;
-          this.run("shrink", picture.texture, small, { a: size, size });
-          this.run("blur", small.texture, small2, { a: [1, 0, sigma, 1], b: size, size });
-          this.run("blur", small2.texture, small, { a: [0, 1, sigma, v.Amount * (1 + f.drive(v))], b: size, size });
-          this.run("smooth_", small.texture, halo, { a: [1 / scale, 1 / scale], add: true });
+          const part = v.Radius < 4 ? 1 : 4;
+          const size: [number, number] = [WIDTH / part, HEIGHT / part];
+          const sigma = v.Radius / part;
+          gpu.run("shrink", picture.texture, small, { a: size, size });
+          gpu.run("blur", small.texture, small2, { a: [1, 0, sigma, 1], b: size, size });
+          gpu.run("blur", small2.texture, small, { a: [0, 1, sigma, v.Amount * (1 + f.drive(v))], b: size, size });
+          gpu.run("smooth_", small.texture, halo, { a: [1 / part, 1 / part], add: true });
           break;
         }
       }
     }
-    this.run("clip", picture.texture, memory);
-    this.run("add", memory.texture, halo, { add: true });
-    this.run("show", halo.texture, null);
+    gpu.run("clip", picture.texture, memory);
+    gpu.run("add", memory.texture, halo, { add: true });
+    gpu.run("show", halo.texture, null);
+  }
+
+  /** Two jets of ink draw all the time, every hit throws a few drops in. */
+  private pour(m: Memory, v: Values, react: number, dt: number, palette: Float32Array) {
+    const fluid = (m.fluid ??= new Fluid(this.gpu!, "ink"));
+    const hit = m.hit(v, this.features, dt);
+    const time = Math.min(dt, STEP);
+    m.phase += dt * (0.5 + 1.2 * react);
+    // black drops would not be seen
+    const colours = [0, 1, 2, 3, 4].map((i) => [...palette.slice(i * 3, i * 3 + 3)]).filter((c) => Math.max(...c) > 0.3);
+    const ink = (i: number, amount: number) => colours[Math.floor(i) % colours.length].map((c) => c * amount);
+    const jets = this.features.level > 0.02 || REACT[Math.round(v["React to"])] === "None" ? 2 : 0;
+    for (let i = 0; i < jets; i++) {
+      const t = m.phase + i * Math.PI;
+      const [x, y] = [0.5 + 0.3 * Math.cos(t * 0.9), 0.5 + 0.3 * Math.sin(t * 1.3)];
+      const strength = (0.5 + 2.5 * react) * time * 12;
+      fluid.push(x, y, 0.06 * v.Size, -Math.sin(t * 0.9) * 0.15 * strength, Math.cos(t * 1.3) * 0.2 * strength);
+      fluid.drop(x, y, 0.035 * v.Size, ink(m.phase * 0.25 + i * 2, v.Amount * (1.5 + 8 * react) * time));
+    }
+    if (hit) {
+      const [x, y, turn] = [between(0.25, 0.75), between(0.25, 0.75), Math.random() * TAU];
+      const drops = 5;
+      for (let i = 0; i < drops; i++) {
+        const angle = turn + (i / drops) * TAU + between(-0.3, 0.3);
+        const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
+        const power = between(0.6, 1.3) * (0.4 + 0.6 * v.Reaction);
+        const [px, py] = [x + (dx * 0.09 * HEIGHT) / WIDTH, y + dy * 0.09];
+        fluid.push(px, py, 0.09 * v.Size, dx * power, dy * power, between(-0.8, 0.8));
+        fluid.drop(px, py, between(0.04, 0.09) * v.Size, ink(m.phase + i, v.Amount * 1.1));
+      }
+    }
+    fluid.flow(time, v.Swirl * 30, v.Fade);
+  }
+
+  /** Every hit pushes the picture aside somewhere; it slowly flows back. */
+  private stir(m: Memory, v: Values, react: number, dt: number) {
+    const fluid = (m.fluid ??= new Fluid(this.gpu!, "map"));
+    const time = Math.min(dt, STEP);
+    m.phase += dt * (0.4 + react);
+    const t = m.phase;
+    fluid.push(0.5 + 0.35 * Math.cos(t), 0.5 + 0.32 * Math.sin(t * 1.4), 0.12,
+      -Math.sin(t) * 6 * react * time, Math.cos(t * 1.4) * 6 * react * time);
+    if (m.hit(v, this.features, dt)) {
+      for (let i = 0; i < 3; i++) {
+        const angle = Math.random() * TAU;
+        const power = between(0.6, 1.4) * v.Reaction;
+        fluid.push(between(0.15, 0.85), between(0.15, 0.85), between(0.1, 0.22),
+          Math.cos(angle) * power, Math.sin(angle) * power, between(-1.2, 1.2) * v.Reaction);
+      }
+    }
+    fluid.flow(time, v.Swirl * 30, v.Settle);
   }
 }
