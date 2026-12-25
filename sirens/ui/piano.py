@@ -1,130 +1,95 @@
-"""Klaviatura na obrazovce: ukazuje, co hraje, a dá se na ni hrát i myší.
+"""klaviatura: ukazuje znějící noty a jde na ni hrát myší"""
 
-Kreslí 3 oktávy od oktávy, na kterou je zrovna nastavená klávesnice počítače
-(A = první C vlevo). Noty, co hrajou, jsou zvýrazněný.
-Hraje se přes KeyboardPlayer z keys.py, takže myš i klávesnice dělaj to samý
-a Hold platí pro obojí.
-"""
+from dataclasses import dataclass
 
-import wx
-
+from sirens.notes import NOTES_IN_OCTAVE, is_black_key, note_name
 from sirens.ui import theme
-from sirens.ui.keys import note_name
+from sirens.ui.canvas import Canvas
 
 OCTAVES = 3
-WHITE_STEPS = (0, 2, 4, 5, 7, 9, 11)     # půltóny bílých kláves v oktávě (C D E F G A H), mezi E-F a H-C černá není
-# za kterou bílou (pořadí) je černá a jakej má půltón
-# třeba 0: 1 = za bílou č. 0 (C) je černá s půltónem 1 (C#), za E (2) a H (6) žádná není
-BLACK_STEPS = {0: 1, 1: 3, 3: 6, 4: 8, 5: 10}
+WHITE_KEYS = 7 * OCTAVES
+HINT_HEIGHT = 22
 
 
-class PianoView(wx.Control):
-    HEIGHT = 96     # výška klaviatury v px
+@dataclass
+class PianoKey:
+    pitch: int
+    x: float
+    y: float
+    width: float
+    height: float
+    is_black: bool
 
-    def __init__(self, parent, player):
-        # pozor, player je tady KeyboardPlayer (keys.py), ne přehrávač písně
-        super().__init__(parent, style=wx.BORDER_NONE)
-        self.player = player
-        self.mouse_note = None        # nota, kterou právě drží myš
-        self.shown = None             # co je teď nakreslený (viz tick), None = zatím nic
-        self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
-        self.SetMinSize((-1, self.HEIGHT))
-        self.Bind(wx.EVT_PAINT, self._on_paint)
-        self.Bind(wx.EVT_LEFT_DOWN, self._on_down)
-        self.Bind(wx.EVT_LEFT_UP, self._on_up)
-        self.Bind(wx.EVT_MOTION, self._on_motion)
-        self.Bind(wx.EVT_SIZE, lambda e: self.Refresh())   # jiná velikost = klávesy jinde, překreslit
+    def contains(self, x, y):
+        return self.x <= x < self.x + self.width and self.y <= y < self.y + self.height
 
-    def tick(self):
-        """volá se každej snímek, ale překreslí se jen, když se něco změnilo.
 
-        kreslení stojí procesor (hlavně na Windows), tak ať se 30x za sekundu
-        nemaluje pořád ta samá klaviatura. stav = co hraje, oktáva a Hold.
-        frozenset = set, kterej nejde měnit, takže si ho můžu uložit a porovnat s dalším.
-        """
-        state = (frozenset(self.player.active), self.player.octave, self.player.hold)
-        if state != self.shown:
-            self.shown = state
-            self.Refresh(False)       # False = nemazat pozadí, kreslí se stejně celý znova
+class PianoView(Canvas):
+    HEIGHT = 96
 
-    def _first_note(self) -> int:
-        # první C vlevo, stejnej vzorec jako v keys.py: 12 * (oktáva + 1), oktáva 4 -> 60
-        return 12 * (self.player.octave + 1)
+    def __init__(self, parent, keyboard):
+        super().__init__(parent, self.HEIGHT)
+        self.keyboard = keyboard
+        self.mouse_pitch = None
+        self.drawn_state = None
 
-    def _keys(self):
-        """Seznam (nota, x, y, šířka, výška, je_černá); černý až na konci, kreslí se přes bílý.
+    def update(self):
+        # překreslí se jen po změně, šetří procesor
+        state = (set(self.keyboard.sounding), self.keyboard.octave)
+        if state != self.drawn_state:
+            self.drawn_state = state
+            self.redraw()
 
-        Bílá klávesa je celá šířka / 21 (7 bílých v oktávě x 3 oktávy). Černá je
-        užší (0.64 bílý), kratší (60 % výšky) a sedí přes hranici dvou bílých.
-        Tenhle seznam se používá na kreslení i na to, kam se kliklo.
-        """
-        w, h = self.GetClientSize()
-        top = 22                                 # nahoře místo pro popisek
-        white_w = w / (7 * OCTAVES)
-        whites, blacks = [], []
-        for octave in range(OCTAVES):
-            base = self._first_note() + 12 * octave       # C týhle oktávy
-            # enumerate dává pořadí i hodnotu naráz: i = kolikátá bílá v oktávě, step = její půltón
-            for i, step in enumerate(WHITE_STEPS):
-                x = (octave * 7 + i) * white_w           # kolikátá bílá zleva krát šířka
-                whites.append((base + step, x, top, white_w, h - top, False))
-                if i in BLACK_STEPS:
-                    # černá začne kousek před pravým okrajem bílý (0.68), takže přečuhuje na obě strany
-                    bx = x + white_w * 0.68
-                    blacks.append((base + BLACK_STEPS[i], bx, top, white_w * 0.64, (h - top) * 0.6, True))
-        return whites + blacks
+    def piano_keys(self):
+        """nejdřív bílé klávesy, černé leží na nich"""
+        total_width, total_height = self.GetClientSize()
+        height = total_height - HINT_HEIGHT
+        white_width = total_width / WHITE_KEYS
+        black_width = white_width * 0.64
+        lowest = self.keyboard.lowest_pitch()
+        white, black = [], []
+        for pitch in range(lowest, lowest + OCTAVES * NOTES_IN_OCTAVE):
+            x = len(white) * white_width
+            if is_black_key(pitch):
+                black_x = x - black_width / 2
+                black.append(PianoKey(pitch, black_x, HINT_HEIGHT, black_width, height * 0.6, is_black=True))
+            else:
+                white.append(PianoKey(pitch, x, HINT_HEIGHT, white_width, height, is_black=False))
+        return white + black
 
-    def _note_at(self, x, y):
-        # hit-test: projedu obdélníky kláves a checknu, jestli bod myši leží uvnitř
-        for note, kx, ky, kw, kh, black in reversed(self._keys()):   # nejdřív černý (jsou navrchu)
-            if kx <= x < kx + kw and ky <= y < ky + kh:
-                return note
+    def pitch_at(self, x, y):
+        # odzadu, černá klávesa má přednost před bílou pod ní
+        for key in reversed(self.piano_keys()):
+            if key.contains(x, y):
+                return key.pitch
         return None
 
-    def _on_down(self, event):
-        self.mouse_note = self._note_at(event.GetX(), event.GetY())
-        if self.mouse_note is not None:
-            self.player.press(self.mouse_note)
-            # CaptureMouse = myš teď patří jen sem, takže puštění tlačítka přijde sem,
-            # i když mezitím ujedu myší mimo klaviaturu (jinak by nota zůstala viset)
-            self.CaptureMouse()
+    def mouse_pressed(self, x, y):
+        self.mouse_pitch = self.pitch_at(x, y)
+        if self.mouse_pitch is not None:
+            self.keyboard.press(self.mouse_pitch)
 
-    def _on_up(self, event):
-        if self.HasCapture():
-            self.ReleaseMouse()
-        if self.mouse_note is not None:
-            self.player.release(self.mouse_note)
-            self.mouse_note = None
+    def mouse_dragged(self, x, y):
+        pitch = self.pitch_at(x, y)
+        # tažením se hraje po klávesách, v Hold ne, to by jich zůstala znít spousta
+        if pitch != self.mouse_pitch and not self.keyboard.hold:
+            self.mouse_released(x, y)
+            self.mouse_pressed(x, y)
 
-    def _on_motion(self, event):
-        """Tažení myší po klávesách hraje jednu notu po druhý."""
-        if not (event.Dragging() and self.mouse_note is not None) or self.player.hold:
-            return                        # v Hold se tažením nehraje (každej stisk notu přepíná)
-        note = self._note_at(event.GetX(), event.GetY())
-        if note is not None and note != self.mouse_note:
-            # myš je na jiný klávese: starou vypnout, novou zapnout
-            self.player.note_off(self.mouse_note)
-            self.mouse_note = note
-            self.player.note_on(note)
+    def mouse_released(self, x, y):
+        if self.mouse_pitch is not None:
+            self.keyboard.release(self.mouse_pitch)
+            self.mouse_pitch = None
 
-    def _on_paint(self, event):
-        dc = wx.AutoBufferedPaintDC(self)
-        dc.SetBackground(wx.Brush(self.GetParent().GetBackgroundColour()))
-        dc.Clear()
-        gc = wx.GraphicsContext.Create(dc)
-        # nahoře nápověda, jaký klávesy a kde teď je A
-        gc.SetFont(theme.font(10), theme.TEXT_DIM)
-        hint = "Hold: press a key again to stop it." if self.player.hold else "Or click here."
-        gc.DrawText(f"Play with keys A W S E D F T G Y H U J K.   X / C = octave down / up "
-                    f"(A is now {note_name(self._first_note())}).   {hint}", 0, 0)
-        # klávesy: co zrovna hraje (je v player.active), je šedý, jinak normální bílá / tmavá
-        for note, x, y, w, h, black in self._keys():
-            playing = note in self.player.active
-            if black:
-                colour = theme.TEXT_MUTED if playing else theme.BACKGROUND
+    def draw(self, pen, width, height):
+        lowest_note = note_name(self.keyboard.lowest_pitch())
+        pen.text(f"Play with keys A to K.   X / C = octave down / up (A is now {lowest_note}).",
+                 0, 7, theme.TEXT_DIM, size=10)
+        for key in self.piano_keys():
+            if key.pitch in self.keyboard.sounding:
+                color = theme.TEXT_MUTED
+            elif key.is_black:
+                color = theme.BACKGROUND
             else:
-                colour = theme.TEXT_MUTED if playing else theme.TEXT
-            gc.SetPen(wx.Pen(theme.BORDER, 1))
-            gc.SetBrush(wx.Brush(colour))
-            # malej posun a o pixel užší, ať jsou klávesy od sebe vidět, rohy zaoblený o 3 px
-            gc.DrawRoundedRectangle(x + 0.5, y, w - 1, h, 3)
+                color = theme.TEXT
+            pen.framed_box(key.x, key.y, key.width, key.height, color, theme.BORDER, radius=3)

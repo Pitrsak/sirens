@@ -1,0 +1,47 @@
+import time
+
+from pyo import InputFader, Mix, Sig, SigTo
+
+SMOOTH_TIME = 0.03  # za kolik s dojede slider na novou hodnotu, skok by cvakl
+FADE_TIME = 0.05  # délka prolnutí v s
+FORGET_AFTER = 1.0  # po kolika s zahodit starý zvuk, s rezervou nad FADE_TIME
+KEPT_TABLES = []
+
+
+def smooth(value):
+    return SigTo(value, time=SMOOTH_TIME, init=value)
+
+
+def multiply(signal, by):
+    # ne signal * by: to by si pyo pamatovalo výsledek uvnitř signal
+    # a části starého zvuku by po přestavbě racku běžely dál
+    return Sig(signal, mul=by)
+
+
+def keep_forever(table):
+    # tabulku čte zvukové vlákno, kdyby ji Python uvolnil, program spadne
+    KEPT_TABLES.append(table)
+    return table
+
+
+class Crossfader:
+    """vymění hrající zvuk s krátkým prolnutím, bez něj to cvakne"""
+    def __init__(self):
+        self.current_sound = Sig(0)
+        self.output = InputFader(self.current_sound)
+        self.old_sounds = []
+
+    def play(self, sound):
+        self.forget_old_sounds()
+        self.old_sounds.append((time.monotonic(), self.current_sound))
+        if sound is None:
+            self.current_sound = Sig(0)
+        else:
+            self.current_sound = Mix(sound, voices=1)
+        self.output.setInput(self.current_sound, fadetime=FADE_TIME)
+
+    def forget_old_sounds(self):
+        # InputFader starý zvuk sám nedrží, bez old_sounds by ho Python uvolnil během prolnutí
+        now = time.monotonic()
+        self.old_sounds = [(replaced_at, sound) for replaced_at, sound in self.old_sounds
+                           if now - replaced_at < FORGET_AFTER]

@@ -1,149 +1,111 @@
-"""Přehrávání písně: hodiny tikaj TICKS_PER_BAR krát za takt a na každým tiku
-pošlou nástrojům noty, který na něj připadaj.
-
-Tiků je 48 na takt, takže jeden krok patternu (šestnáctina) = 3 tiky
-a jedna doba = 12 tiků. (Dřív tu byly i trioly s jiným dělením, ty už nejsou.)
-
-Hodiny běžej ve vlastním vlákně (threading): spí do času dalšího tiku a pak
-zavolaj _on_tick(). Proč ne časovač okna? ten by kolísal podle toho, jak dlouho
-trvá překreslení, vlastní vlákno ne. (Pyo Metro by bylo přesnější, ale noty
-poslaný z jeho zpětnýho volání ve zvukovým vlákně pyo zahodí.)
-
-Dva režimy:
-    Loop  každá stopa dokola hraje svůj právě editovanej pattern (na zkoušení)
-    Song  hraje se aranžmá z časový osy od start_bar do konce, pak znova
-"""
+"""přehrávač: hodiny, které zapínají a vypínají noty"""
 
 import threading
 import time
-import traceback
+from dataclasses import dataclass
 
-from sirens.song import BEATS_PER_BAR, TICKS_PER_BAR
+from sirens.song import BEATS_PER_BAR, TICKS_PER_BAR, TICKS_PER_STEP
+
+
+@dataclass
+class SoundingNote:
+    channel: int
+    pitch: int
+    ticks_left: int
 
 
 class Player:
+    """Loop opakuje otevřený pattern každé stopy, Song hraje časovou osu"""
     def __init__(self, engine, song):
         self.engine = engine
         self.song = song
         self.mode = "Loop"
         self.playing = False
-        self.start_bar = 0            # odkud hrát v režimu Song (takt, od 0)
-        self.tick = 0                 # tik, kterej se zahraje příště (od začátku písně / smyčky)
-        self.position = 0             # tik, kterej právě hraje (pro ukazatel v UI)
-        self.pending = []             # [zbývá_tiků, kanál, nota]: noty, co čekaj na vypnutí
+        self.start_bar = 0  # odkud hraje Song, takt od 0
+        self.next_tick = 0  # zahraje se příště
+        self.playing_tick = 0  # právě zní
+        self.sounding_notes = []
         self.thread = None
 
-    def _tick_time(self) -> float:
-        """Délka jednoho tiku v sekundách: doba = 60 / tempo, takt = 4 doby = 48 tiků.
-
-        třeba tempo 120: doba 0.5 s, takt 2 s, tik 2 / 48 = asi 42 ms.
-        """
-        return 60 / self.song.tempo * BEATS_PER_BAR / TICKS_PER_BAR
-
-    def set_tempo(self, bpm: float):
-        self.song.tempo = bpm          # hodiny si ho přečtou u dalšího tiku, nic víc není potřeba
+    def toggle(self):
+        if self.playing:
+            self.stop()
+        else:
+            self.play()
 
     def play(self):
-        """Spustí hodiny od začátku smyčky / od start_bar.
-        Když je tik za koncem (píseň se mezitím zkrátila), _on_tick ho vrátí na začátek."""
-        if self.playing:
-            return
-        self.tick = self.start_bar * TICKS_PER_BAR if self.mode == "Song" else 0
+        self.next_tick = self.first_tick()
         self.playing = True
-        # daemon=True: vlákno neblokuje konec programu, když se zavře okno
-        self.thread = threading.Thread(target=self._run, daemon=True)
+        # vlastní vlákno, ať hodiny nebrzdí okno, daemon neblokuje zavření programu
+        self.thread = threading.Thread(target=self.run_clock, daemon=True)
         self.thread.start()
 
     def stop(self):
-        self.playing = False           # tímhle se smyčka v _run zastaví
-        if self.thread is not None:
-            self.thread.join()         # počkáme, až hodiny doběhnou
-            self.thread = None
-        # všechno, co ještě zní, vypnout (velocity 0 = puštěná klávesa), jinak by to viselo
-        for _, channel, pitch in self.pending:
-            self.engine.send_note(channel, pitch, 0)
-        self.pending = []
+        if not self.playing:
+            return
+        self.playing = False
+        self.thread.join()
+        # jinak by noty zůstaly viset
+        for note in self.sounding_notes:
+            self.engine.note_off(note.channel, note.pitch)
+        self.sounding_notes = []
 
-    def toggle(self):
-        self.stop() if self.playing else self.play()
-
-    def loop_ticks(self) -> int:
-        """Délka smyčky v režimu Loop (v tikách): nejdelší z právě editovaných patternů."""
-        # default: když nejsou stopy, smyčka je prostě 1 takt
-        return max((t.patterns[t.current].bars * TICKS_PER_BAR for t in self.song.tracks),
-                   default=TICKS_PER_BAR)
-
-    def _run(self):
-        """Hodiny: tiky v pravidelných intervalech, dokud playing.
-
-        Čas dalšího tiku se přičítá k minulýmu (ne k "teď"), takže se drobný
-        zpoždění nesčítaj a rytmus neujíždí.
-        """
-        next_time = time.perf_counter()        # přesný hodinky na měření krátkých časů
+    def run_clock(self):
+        # čas dalšího tiku se přičítá k minulému, takže se zpoždění nesčítají
+        next_tick_time = time.perf_counter()
         while self.playing:
-            try:
-                self._on_tick()
-            except Exception:
-                traceback.print_exc()      # chybu vypíšeme, ale hodiny jedou dál
-            next_time += self._tick_time()
-            delay = next_time - time.perf_counter()
-            if delay > 0:                  # když jsme pozadu, nespíme vůbec a dotáhneme to
-                time.sleep(delay)
+            self.play_tick()
+            next_tick_time += self.seconds_per_tick()
+            time.sleep(max(0, next_tick_time - time.perf_counter()))
 
-    def _on_tick(self):
-        """Jeden tik (volá se ve vlákně hodin)."""
-        # 1) vypnout noty, kterým právě skončila délka
-        still = []
-        for item in self.pending:
-            item[0] -= 1
-            if item[0] <= 0:
-                self.engine.send_note(item[1], item[2], 0)
-            else:
-                still.append(item)
-        self.pending = still
+    def seconds_per_tick(self):
+        seconds_per_beat = 60 / self.song.tempo
+        return seconds_per_beat * BEATS_PER_BAR / TICKS_PER_BAR
 
-        # 2) kde v písni jsme (na konci znova od začátku)
-        if self.mode == "Loop":
-            self.tick %= self.loop_ticks()         # zbytek po dělení = dokola v rámci smyčky
-        elif self.tick >= self.song.last_bar() * TICKS_PER_BAR:
-            # zpátky na start_bar, ale jen když ještě leží v písni, jinak od 0
-            self.tick = self.start_bar * TICKS_PER_BAR if self.start_bar < self.song.last_bar() else 0
-        # divmod = celočíselný dělení a zbytek naráz: tik 100 -> takt 2, tik 4 v taktu
-        bar, tick_in_bar = divmod(self.tick, TICKS_PER_BAR)
-
-        # 3) zahrát noty, který na tomhle tiku začínaj
+    def play_tick(self):
+        # nejdřív vypnout: stejná nota může na jednom tiku skončit i začít
+        self.end_finished_notes()
+        if self.next_tick >= self.end_tick():
+            self.next_tick = self.first_tick()
         for track in self.song.tracks:
-            if self.mode == "Loop":
-                pattern = track.patterns[track.current]
-                # kratší pattern se ve smyčce opakuje (1taktovej 4x ve 4taktový smyčce)
-                tick_in_pattern = self.tick % (pattern.bars * TICKS_PER_BAR)
-            else:
-                found = track.pattern_at_bar(bar)
-                if found is None:
-                    continue                       # v tomhle taktu stopa nemá nic
-                pattern, bar_in_pattern = found
-                tick_in_pattern = bar_in_pattern * TICKS_PER_BAR + tick_in_bar
             if not track.muted:
-                self._play_notes(track, pattern, tick_in_pattern)
+                self.start_notes(track)
+        self.playing_tick = self.next_tick
+        self.next_tick += 1
 
-        self.position = self.tick
-        self.tick += 1
+    def first_tick(self):
+        if self.mode == "Song" and self.start_bar < self.song.used_bars():
+            return self.start_bar * TICKS_PER_BAR
+        return 0
 
-    def _play_notes(self, track, pattern, tick_in_pattern: int):
-        """Zahraje noty patternu, který začínaj na daným tiku (tiky od začátku patternu).
+    def end_tick(self):
+        if self.mode == "Song":
+            return self.song.used_bars() * TICKS_PER_BAR
+        return max(track.current_pattern().ticks() for track in self.song.tracks)
 
-        Tik, kterej nepadne na začátek kroku mřížky patternu, nic nespouští.
-        """
-        per_step = pattern.ticks_per_step()
-        step, rest = divmod(tick_in_pattern, per_step)
-        if rest:
-            return                   # jsme mezi kroky, tady nic nezačíná
+    def end_finished_notes(self):
+        for note in self.sounding_notes:
+            note.ticks_left -= 1
+            if note.ticks_left <= 0:
+                self.engine.note_off(note.channel, note.pitch)
+        self.sounding_notes = [note for note in self.sounding_notes if note.ticks_left > 0]
+
+    def start_notes(self, track):
+        pattern, tick = self.pattern_and_tick(track)
+        if pattern is None:
+            return
         channel = track.instrument.channel
-        for note in list(pattern.notes):         # list(): uživatel může zrovna kreslit noty
-            if note.step == step:
-                self.engine.send_note(channel, note.pitch, note.velocity)
-                # vypnutí si poznamenáme: délka v krocích převedená na tiky
-                self.pending.append([note.length * per_step, channel, note.pitch])
+        # kopie, okno může noty měnit za běhu
+        for note in list(pattern.notes):
+            if note.step * TICKS_PER_STEP == tick:
+                self.engine.note_on(channel, note.pitch, note.velocity)
+                self.sounding_notes.append(SoundingNote(channel, note.pitch, note.length * TICKS_PER_STEP))
 
-    def close(self):
-        self.stop()
+    def pattern_and_tick(self, track):
+        if self.mode == "Loop":
+            pattern = track.current_pattern()
+            # kratší pattern se ve smyčce opakuje
+            return pattern, self.next_tick % pattern.ticks()
+        bar, tick_in_bar = divmod(self.next_tick, TICKS_PER_BAR)
+        pattern, bar_in_pattern = track.pattern_at_bar(bar)
+        return pattern, bar_in_pattern * TICKS_PER_BAR + tick_in_bar

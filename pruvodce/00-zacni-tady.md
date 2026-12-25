@@ -1,153 +1,156 @@
 # Průvodce kódem Sirens — začni tady
 
-Tohle je průvodce pro člověka, který kód Sirens nikdy neviděl a potřebuje ho pochopit
-tak, aby ho uměl vysvětlit a obhájit u prezentace i u ústní zkoušky. Nic se tu
-nepředpokládá, všechno se vysvětluje od nuly.
+Průvodce je pro člověka, který potřebuje kód Sirens pochopit tak, aby ho uměl vysvětlit u prezentace i u ústní zkoušky. Nepředpokládá hudební teorii a z Pythonu jen málo.
 
-## Jak to číst
+## Kapitoly
 
-| Kapitola | O čem je | Kdy ji číst |
-|---|---|---|
-| [00-zacni-tady.md](00-zacni-tady.md) | velký obrázek, mapa souborů, co se děje po spuštění | první |
-| [01-zaklady.md](01-zaklady.md) | minimum Pythonu, pyo, wxPython, numpy a zvuku, které kód používá | druhá, pak se k ní vracej |
-| [10-zvuk.md](10-zvuk.md) | jak vzniká zvuk: engine, nástroj, rack, bloky | jádro, číst pečlivě |
-| [20-pisen-a-data.md](20-pisen-a-data.md) | píseň, patterny, přehrávač, ukládání | |
-| [30-obraz-a-svetlo.md](30-obraz-a-svetlo.md) | analýza zvuku (DFT), obraz z vrstev | jádro, číst pečlivě |
-| [40-okno-a-ovladaci-prvky.md](40-okno-a-ovladaci-prvky.md) | hlavní okno, jak funguje wxPython, vlastní slidery a tlačítka | |
-| [50-zalozky.md](50-zalozky.md) | záložky Sound / Song / Visual, piano roll, časová osa, klávesy | |
-| [90-otazky.md](90-otazky.md) | otázky, které můžou padnout u zkoušky, s odpověďmi | na konec, jako test |
-| [99-slovnicek.md](99-slovnicek.md) | slovníček pojmů | kdykoli narazíš na neznámé slovo |
+| Kapitola | O čem je |
+|---|---|
+| [00-zacni-tady.md](00-zacni-tady.md) | velký obrázek, mapa souborů, co se děje po spuštění |
+| [01-zaklady.md](01-zaklady.md) | minimum Pythonu, pyo, wxPython, numpy a zvuku |
+| [10-zvuk.md](10-zvuk.md) | jak vzniká zvuk: engine, nástroj, rack, bloky |
+| [20-pisen-a-data.md](20-pisen-a-data.md) | píseň, patterny, přehrávač, ukládání |
+| [30-obraz-a-svetlo.md](30-obraz-a-svetlo.md) | analýza zvuku (DFT), obraz z vrstev |
+| [40-okno-a-ovladaci-prvky.md](40-okno-a-ovladaci-prvky.md) | hlavní okno, wxPython, vlastní ovládací prvky |
+| [50-zalozky.md](50-zalozky.md) | záložky Sound / Song / Visual |
+| [90-otazky.md](90-otazky.md) | otázky ke zkoušce s odpověďmi |
+| [99-slovnicek.md](99-slovnicek.md) | slovníček pojmů |
 
-Rada: měj při čtení aplikaci spuštěnou a každou věc si v ní hned zkus. Odkazy typu
-`sirens/audio/blocks.py:120` znamenají soubor a číslo řádku.
+Odkaz `sirens/audio/sources.py`, `PianoBlock.make_overtone` znamená soubor a jméno třídy a metody v něm. Měj při čtení aplikaci spuštěnou a každou věc si v ní zkus.
 
-Spuštění (macOS, ve složce projektu; první dva řádky jen poprvé, viz README):
+Spuštění na macOS ve složce projektu (první dva řádky jen poprvé):
 
     python3.13 -m venv .venv
     .venv/bin/python -m pip install -i https://service.iim.cz/devpi/root/mm1 -r requirements.txt
     .venv/bin/python main.py
 
-## Co Sirens je, v pěti větách
+## Co Sirens je
 
-1. Sirens je desktopová aplikace v Pythonu, kde si ze zvukových bloků poskládáš nástroj (záložka **Sound**).
-2. Z nástrojů pak na **Song** složíš píseň: až 8 stop, každá má patterny s notami a časovou osu.
-3. Na **Visual** se z vrstev skládá abstraktní obraz, který reaguje na to, co právě hraje.
-4. Zvuk jedné stopy (obálku a bloky, bez not) jde na Sound uložit jako **preset** do souboru a zase načíst (skupina Preset, tlačítka Save / Load, soubory v `assets/presets`).
-5. Všechno se samo ukládá (autosave) a dá se to uložit i otevřít jako soubor.
+Sirens je desktopová aplikace v Pythonu. Na záložce **Sound** se ze zvukových bloků skládá nástroj. Na záložce **Song** se z nástrojů dělá píseň: až 8 stop, každá má patterny s notami a řádek na časové ose. Na záložce **Visual** se z vrstev skládá obraz, který reaguje na to, co právě hraje. Zvuk jedné stopy jde uložit jako preset, celá práce se ukládá sama (autosave) nebo do souboru.
 
-Knihovny: **pyo** (zvuk), **wxPython** (okna a ovládání), **opencv-python** (kreslení do obrazu;
-s ním se instaluje i **numpy**, na počítání s poli čísel). Zbytek je standardní knihovna Pythonu.
+Knihovny jsou **pyo** (zvuk), **wxPython** (okno a ovládání) a **opencv-python** (kreslení do obrazu, instaluje se s ním i **numpy**). Zbytek je standardní knihovna Pythonu.
 
-## Složky a soubory
+## Mapa souborů
 
 ```
-main.py                  spouštěč: jen zavolá sirens/__main__.py
+main.py                 spouštěč, zavolá sirens/__main__.py
 sirens/
-  __main__.py            vytvoří wx aplikaci, zvukový engine a hlavní okno
-  param.py               Param = popis jednoho slideru; Adjustable = cokoli, co má slidery
-  stack.py               Stack = seznam prvků pod sebou (bloky zvuku, vrstvy obrazu)
-  song.py                Song, Track, Pattern, Note: data písně
-  session.py             převod celé práce na JSON a zpět (Save, Open, autosave, kopírování)
+  __main__.py           vytvoří wx aplikaci, zvukový engine a hlavní okno
+  notes.py              jména not a která klávesa piana je černá
+  param.py              Param = popis jednoho slideru, Adjustable = věc se slidery
+  stack.py              Stack = seznam prvků pod sebou (bloky zvuku, vrstvy obrazu)
+  song.py               Song, Track, Pattern, Note: data písně
+  session.py            převod práce na slovník a JSON a zpět
   audio/
-    engine.py            pyo server a výstup do reproduktorů
-    instrument.py        nástroj jedné stopy: noty (MIDI), obálka ADSR, rack
-    rack.py              rack = bloky jednoho nástroje, propojuje je shora dolů
-    blocks.py            všechny druhy bloků: zdroje zvuku a efekty
-    player.py            přehrávač: hodiny, které posílají noty podle písně
-    analyzer.py          analýza zvuku: osciloskop a vlastní DFT (spektrum)
+    signals.py          smooth, multiply, keep_forever a Crossfader (výměna zvuku)
+    block.py            Block: společný základ všech bloků zvuku
+    sources.py          zdroje: Oscillator, Noise, Piano, Sampler
+    effects.py          efekty: Filter, Distortion, Bitcrush, Delay, Reverb
+    rack.py             Rack: bloky jednoho nástroje, propojuje je shora dolů
+    instrument.py       nástroj jedné stopy: noty, obálka, hlasitost
+    engine.py           pyo server a výstup do reproduktorů
+    player.py           přehrávač: hodiny, které posílají noty podle písně
+    analyzer.py         osciloskop a vlastní DFT (spektrum)
   visual/
-    features.py          z analýzy spočítá basy, středy, výšky, úder...
-    layers.py            všechny druhy vrstev obrazu
-    painter.py           poskládá vrstvy do jednoho snímku
-  ui/                    všechno, co je vidět: okno, záložky, slidery, tlačítka
-assets/                  uložené písně (.json) a presety zvuků (assets/presets)
+    features.py         z analýzy spočítá hlasitost, basy, středy, výšky, úder
+    layers.py           druhy vrstev obrazu
+    painter.py          poskládá vrstvy do jednoho snímku
+  ui/
+    main_frame.py       hlavní okno, horní lišta, časovač
+    page.py             Page: společné rozložení záložky (obsah vlevo, panel vpravo)
+    sound_page.py       záložka Sound
+    song_page.py        záložka Song
+    visual_page.py      záložka Visual
+    fullscreen.py       okno s obrazem přes celou obrazovku
+    canvas.py           Canvas (základ všech vlastních prvků) a Pen (kreslicí příkazy)
+    slider.py           slider
+    widgets.py          tlačítka, záložky, řada voleb a další drobnosti
+    sidebar.py          pravý panel
+    stack_editor.py     bloky a vrstvy v pravém panelu
+    keys.py             hraní z klávesnice počítače
+    piano.py            nakreslená klaviatura
+    views.py            osciloskop, spektrum, plocha s obrazem
+    pattern_view.py     mřížka s notami
+    timeline_view.py    časová osa
+    theme.py            barvy a písmo
+assets/                 uložené písně (songs) a presety zvuků (presets)
 ```
 
-Rozdělení je podle toho, **co** kód dělá: `audio/` nic neví o oknech, `visual/` nic neví o pyo
-objektech (dostane jen čísla z analýzy), `ui/` jen ukazuje data a volá metody ostatních.
-Tohle je odpověď na otázku „proč je to takhle rozdělené“: každá část jde pochopit a změnit
-zvlášť, a třeba obraz by šel kreslit i z jiného zdroje zvuku.
+Rozdělení je podle toho, co kód dělá. `audio/` neví nic o oknech, `visual/` neví nic o pyo a dostává jen čísla z analýzy, `ui/` ukazuje data a volá metody ostatních. Na otázku „proč je to takhle rozdělené“ se odpovídá takto: každou část jde pochopit a změnit zvlášť.
 
 ## Co se stane po spuštění
 
-```
-main.py
- └─ sirens/__main__.py: main()
-     1. wx.App()             připraví wxPython (bez toho nejde vytvořit žádné okno)
-     2. AudioEngine()        nastartuje pyo server: od teď běží zvukové vlákno
-     3. MainFrame(engine)    hlavní okno: vytvoří Song s jednou stopou, Player,
-                             záložky, načte autosave, spustí časovač 30x za sekundu
-     4. frame.Show()         ukáže okno
-     5. app.MainLoop()       smyčka událostí: čeká na klik, klávesu, časovač... dokud okno nezavřeš
+`sirens/__main__.py`, `main`:
+
+```python
+    app = wx.App()
+    engine = AudioEngine()
+    window = MainFrame(engine)
+    window.Show()
+    app.MainLoop()
 ```
 
-Proč engine dřív než okno: pyo objekty (oscilátory, filtry...) jde vytvořit až ve chvíli,
-kdy server běží, a okno je hned vytváří (nástroj první stopy).
+Engine vzniká dřív než okno, protože pyo objekty jdou vytvářet až po startu serveru a okno je při vytvoření hned potřebuje (nástroj první stopy). `MainLoop` pak čeká na kliknutí, klávesy a časovač, dokud se okno nezavře.
 
 ## Tři věci, které běží zároveň
 
-Tohle je asi nejdůležitější věc na pochopení celé aplikace. Běží v ní tři „vlákna“
-(vlákno = kus programu, který běží souběžně s ostatními):
+| Kdo | Co dělá | Kde |
+|---|---|---|
+| zvukové vlákno pyo | po kouscích 512 vzorků počítá zvuk a posílá ho do reproduktorů | uvnitř knihovny pyo |
+| hodiny přehrávače | 48x za takt posílají nástrojům noty, když hraje píseň | `sirens/audio/player.py` |
+| hlavní vlákno wx | reaguje na myš a klávesy, 30x za sekundu překresluje a počítá obraz | `sirens/ui/main_frame.py` |
 
-| Kdo | Jak často | Co dělá | Kde |
-|---|---|---|---|
-| **zvukové vlákno pyo** | pořád, po kouscích 512 vzorků (~11,6 ms) | počítá samotný zvuk ze všech pyo objektů a posílá ho do repro | uvnitř knihovny pyo (v C) |
-| **hodiny přehrávače** | 48x za takt (při 110 BPM asi 20x za s) | když hraje píseň, posílá nástrojům noty | `sirens/audio/player.py` |
-| **hlavní vlákno wx** | při každé události + časovač 30x za s | reaguje na myš a klávesy, překresluje, počítá obraz, autosave | `sirens/ui/main_frame.py`, `_on_tick` |
+Vlákno je kus programu, který běží souběžně s ostatními. Python nepočítá jednotlivé vzorky zvuku, jen propojí pyo objekty („tenhle oscilátor jde do tohohle filtru“) a mění jejich parametry. Proto zvuk neseká, i když okno zrovna kreslí.
 
-Python kód nikdy nepočítá jednotlivé vzorky zvuku. Python jen **postaví síť pyo objektů**
-(„tenhle oscilátor jde do tohohle filtru“) a mění jejich parametry. Vzorky pak počítá
-pyo ve svém vlákně samo. Proto je zvuk plynulý, i když okno zrovna překresluje.
-
-## Cesta jedné noty: od klávesy k reproduktoru
+## Cesta noty: od klávesy k reproduktoru
 
 ```
-stiskneš A na klávesnici počítače
-  -> ui/keys.py               klávesa A = nota číslo 60 (střední C) + aktuální oktáva
-  -> engine.send_note()        pošle MIDI zprávu "nota 60 zapnuta, síla 100" na kanál stopy
-  -> pyo Notein (instrument)   nástroj na tom kanálu ji chytí, dá jí volný hlas (max 4 noty naráz)
-                               výška noty -> Hz (60 -> 261,6 Hz), síla -> obálka ADSR
-  -> rack, bloky shora dolů    zdroje (Oscillator, Noise...) vyrobí signál pro každý hlas,
-                               efekty (Filter, Delay...) ho upraví
-  -> instrument.output         všechny hlasy sečtené do jednoho kanálu, krát hlasitost stopy
-  -> engine                    sečte všechny stopy, krát hlavní hlasitost, ořízne na -1..1
-  -> Pan(...).out()            do levého i pravého reproduktoru
+klávesa A
+  -> ui/keys.py             nota 60 (střední C) v základní oktávě
+  -> engine.note_on         MIDI zpráva na kanál vybrané stopy
+  -> Instrument (Notein)    nota dostane jeden ze 4 hlasů, vznikne frekvence a obálka
+  -> Rack                   zdroje vyrobí signál, efekty ho upraví
+  -> instrument.output      hlasy sečtené, krát Volume nástroje
+  -> AudioEngine            součet stop, krát Master, ořez -1..1, oba reproduktory
 ```
 
-Sekvencer (přehrávač písně) jde úplně stejnou cestou, jen místo klávesy posílá noty
-`player.py` podle patternů. MIDI klávesnice taky, jen zprávu posílá přímo zařízení.
+Přehrávač písně jde stejnou cestou, jen `engine.note_on` volá `player.py` podle patternů. MIDI klávesnice posílá zprávy rovnou do pyo.
 
 ## Cesta zvuku do obrazu
 
 ```
-engine.source (součet všech stop)
-  -> audio/analyzer.py     nahrává posledních 2048 vzorků do tabulky,
-                           počítá z nich spektrum vlastní DFT
-  -> visual/features.py    z toho: hlasitost, basy, středy, výšky, úder (beat), tvar vlny
-  -> visual/painter.py     projde vrstvy shora dolů, každá kreslí / upravuje obraz (numpy pole)
-  -> ui/visual_page.py     ukáže obrázek v okně (nebo přes celou obrazovku)
+součet stop (před sliderem Master)
+  -> audio/analyzer.py      nahraje 2048 vzorků, spočítá spektrum vlastní DFT
+  -> visual/features.py     hlasitost, basy, středy, výšky, úder
+  -> visual/painter.py      vrstvy shora dolů kreslí a upravují obraz
+  -> ui/visual_page.py      ukáže obrázek v okně nebo na celé obrazovce
 ```
 
-Všechno tohle se děje v `MainFrame._on_tick` 30x za sekundu.
+## Kde je vlastní zpracování signálu
 
-## Kde je „naše vlastní“ zpracování signálu
+- Spektrum zvuku vlastní DFT: `sirens/audio/analyzer.py`, `Analyzer.dft` (kapitola 30).
+- Vlastnosti zvuku pro obraz a detekce úderu: `sirens/visual/features.py` (kapitola 30).
+- Obraz jako pole pixelů: `sirens/visual/layers.py` (kapitola 30).
+- Zkreslení, bitcrush, piano, výpočty frekvencí: `sirens/audio/effects.py` a `sources.py` (kapitola 10).
 
-Hodnotí se vlastní operace se zvukem a obrazem, ne jen poskládané hotové funkce knihovny.
-Podrobně je to rozepsané v kapitolách, tady jen kde hledat:
+## V jakém pořadí číst
 
-- **Spektrum zvuku:** vlastní DFT podle vzorce z přednášky, `sirens/audio/analyzer.py` (kapitola 30).
-- **Vlastnosti zvuku pro obraz:** pásma, vyhlazování, detekce úderu, `sirens/visual/features.py` (kapitola 30).
-- **Obraz:** vrstvy počítají s poli pixelů (míchání, posuny, zpětná vazba, záře), `sirens/visual/layers.py` (kapitola 30).
-- **Zvuk:** bloky, kde si tvar vlny, zkreslení nebo ořez počítáme sami do tabulek, `sirens/audio/blocks.py` (kapitola 10).
+1. Kapitolu 01, stačí zběžně.
+2. Kód `notes.py`, `param.py`, `stack.py`. Jsou krátké a používá je všechno ostatní.
+3. Kapitolu 10 a k ní `audio/`: `signals.py`, `block.py`, `sources.py`, `effects.py`, `rack.py`, `instrument.py`, `engine.py`.
+4. Kapitolu 30 a k ní `analyzer.py` a `visual/`. Na tuhle část se nejspíš budou ptát nejvíc.
+5. Kapitolu 20 a k ní `song.py`, `player.py`, `session.py`.
+6. Kapitoly 40 a 50 a k nim `ui/`, stačí v principu.
+7. Kapitolu 90 jako test.
 
-## Jak se to učit
+Kód se nejlíp pochopí tak, že v něm něco schválně změníš a sleduješ, co se stane (třeba `VOICES = 4` v `instrument.py` na 1). Potom to vrať zpátky.
 
-1. Přečti 01, aspoň zběžně.
-2. Přečti 10 a u toho otevři `sirens/audio/blocks.py`. Komentáře v kódu jsou psané tak, aby šlo číst kód a průvodce vedle sebe.
-3. Pak 30 (analýza zvuku a obraz), na tu část se nejspíš budou ptát nejvíc.
-4. 20, 40 a 50 stačí pochopit v principu: co kde je a proč.
-5. Nakonec 90 jako test. Na co neumíš odpovědět, vrať se do kapitoly.
+## Co se může ptát u zkoušky
 
-Nejlepší způsob, jak kód pochopit: **něco v něm schválně změň a sleduj, co se stane**
-(třeba `FPS = 30` v `main_frame.py` na 5, nebo `VOICES = 4` v `instrument.py` na 1).
-Pak to vrať zpátky (`git checkout -- soubor`).
+**Jak je aplikace rozdělená?** Na `audio/` (zvuk), `visual/` (obraz) a `ui/` (okno). Data písně a ukládání leží přímo v `sirens/`.
+
+**Proč se engine vytváří před oknem?** Pyo objekty jdou tvořit až po startu serveru a okno je hned vytváří.
+
+**Co běží současně?** Zvukové vlákno pyo, vlákno hodin přehrávače a hlavní vlákno wx.
+
+**Co je vaše vlastní práce se signálem?** DFT, detekce úderu, vrstvy obrazu, waveshaping (Distortion, Bitcrush), piano ze sinusovek a výpočty frekvencí a cutoffu.

@@ -1,350 +1,184 @@
 # 01 — Základy: Python, pyo, wxPython, numpy a zvuk
 
-Tahle kapitola je minimum, bez kterého se v kódu nedá číst. Je tu jen to, co Sirens
-opravdu používá, a každý příklad je vzatý z našeho kódu. Ostatní kapitoly sem odkazují.
+Minimum, bez kterého se v kódu nedá číst. Je tu jen to, co Sirens opravdu používá.
 
 ---
 
 ## 1. Python
 
-### Soubor = modul, složka = balíček
+### Modul, balíček, import
 
-Každý `.py` soubor je **modul**. Složka se soubory (`sirens/`, `sirens/audio/`) je **balíček**.
-`import` si z jiného modulu vezme, co potřebuje:
-
-```python
-from sirens.audio.rack import Rack      # z souboru sirens/audio/rack.py vezmi třídu Rack
-import wx                               # celá knihovna wx, používá se jako wx.Frame, wx.Timer...
-```
-
-`if __name__ == "__main__":` (na konci `main.py` a `sirens/__main__.py`) znamená
-„tohle spusť, jen když soubor spouštím přímo, ne když ho jen někdo importuje“.
-
-### Proměnné, typy, konstanty
+Každý `.py` soubor je **modul**, složka s moduly (`sirens/`, `sirens/audio/`) je **balíček**.
 
 ```python
-VOICES = 4            # celé číslo (int)
-FADE_TIME = 0.05      # desetinné číslo (float)
-name = "Track 1"      # text (str)
-playing = False       # pravda / nepravda (bool)
-current = None        # "nic", ještě nic není nastavené
+from sirens.audio.rack import Rack
+import wx
 ```
 
-Jména VELKÝMI PÍSMENY jsou **konstanty**: nastaví se jednou nahoře v souboru a nemění se.
-Je to jen zvyk, Python je nehlídá.
+První řádek vezme ze souboru `sirens/audio/rack.py` třídu `Rack`, druhý celou knihovnu `wx`. Blok `if __name__ == "__main__":` se spustí, jen když soubor pouštíš přímo, ne když ho někdo importuje.
 
-Zápis `def _tick_time(self) -> float` obsahuje **typové nápovědy**
-(`-> float`). Python je ignoruje, jsou jen pro čtenáře: „vrací desetinné číslo“.
-
-### Seznam, slovník, množina, n-tice
+### Hodnoty a kolekce
 
 ```python
-self.items = []                         # seznam (list): seřazené prvky, dají se měnit
-self.patterns = {"A": Pattern(), ...}   # slovník (dict): klíč -> hodnota
-self.active = set()                     # množina (set): bez pořadí, každý prvek jen jednou
-BAR_CHOICES = (1, 2, 4)                 # n-tice (tuple): jako seznam, ale nejde měnit
+VOICES = 4
+FADE_TIME = 0.05
+PATTERN_NAMES = "ABCDEFGH"
+ALL_MIDI_DEVICES = 99
+NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "B", "H")
 ```
 
-**Comprehension** = krátký zápis cyklu, který vyrobí seznam nebo slovník:
+Jména VELKÝMI PÍSMENY jsou konstanty (jen zvyk, Python je nehlídá). `None` znamená „nic“.
+
+- **seznam** `[1, 2, 3]`: pořadí, dá se měnit
+- **n-tice** `(1, 2, 4)`: jako seznam, ale nejde měnit
+- **slovník** `{"A": pattern}`: klíč -> hodnota
+- **množina** `set()`: bez pořadí, každý prvek jen jednou (stisknuté tóny v `keys.py`)
+
+**Comprehension** je cyklus zapsaný na jeden řádek, který vyrobí seznam nebo slovník:
 
 ```python
-# pro každý parametr p: klíč = jeho popisek, hodnota = výchozí hodnota
-self.settings = {p.label: p.default for p in self.PARAMS}
+self.settings = {param.label: param.default for param in self.PARAMS}
 ```
 
-je totéž co:
+Pro každý slider vznikne dvojice popisek -> výchozí hodnota.
 
-```python
-self.settings = {}
-for p in self.PARAMS:
-    self.settings[p.label] = p.default
-```
+### Drobnosti, na které narazíš
 
-### Užitečné drobnosti, na které narazíš
+- `a // b` je celočíselné dělení, `a % b` zbytek po dělení (hodí se na „dokola“), `divmod(a, b)` vrátí obojí naráz.
+- `f"Track {n}"` je f-string, do textu se dosadí hodnota.
+- `x if podmínka else y` vybere jednu ze dvou hodnot.
+- `seznam[-1]` je poslední prvek, `seznam[1:]` všechno kromě prvního.
+- `slovnik.get("klíč", výchozí)` vrátí výchozí hodnotu, když klíč chybí.
+- `*seznam` „vysype“ prvky na dané místo: `[*TUNING_PARAMS, LEVEL]`.
+- `lambda name=name: self.show_page(name)` je funkce beze jména. `name=name` si zapamatuje hodnotu z téhle otočky cyklu.
+- `try: ... except ...:` chytí chybu, aby program nespadl (třeba u poškozeného souboru).
+- `raise NotImplementedError` v rodiči znamená „tohle musí napsat potomek“.
 
-- `a // b` celočíselné dělení (`7 // 2 == 3`), `a % b` zbytek po dělení (`7 % 2 == 1`).
-  `% ` se hodí na „dokola“: `tick % loop_ticks` vrátí tik zpátky na začátek smyčky.
-- `divmod(a, b)` vrátí obojí naráz: `bar, tick_in_bar = divmod(tick, 48)`.
-- `f"Track {n}"` je **f-string**: do textu se dosadí hodnota proměnné.
-- `lambda n=name: self._select_tab(n)` je **malá funkce bez jména**. `n=name` je trik: lambda si
-  zapamatuje hodnotu `name` ve chvíli vytvoření. Bez toho by všechna tlačítka v cyklu
-  ukazovala na poslední záložku.
-- `try: ... except Exception: ...` chytí chybu, aby program nespadl (např. v hodinách přehrávače).
-- `x if podmínka else y` je **podmíněný výraz**: `Mix(flow, voices=1) if flow is not None else Sig(0)`
-  = „když něco teče, sečti to, jinak ticho“.
-- **Řezy (slicing):** `seznam[-1]` poslední prvek, `seznam[1:]` všechno kromě prvního,
-  `seznam[-4:]` poslední čtyři.
-- **List comprehension s podmínkou:** `[(when, sound) for when, sound in self.retired if now - when < RETIRE_AFTER]`
-  = nový seznam jen z těch dvojic, které jsou mladší než sekunda (ostatní vypadnou).
-- **Rozbalení:** `f(*seznam)` předá prvky seznamu jako jednotlivé argumenty (`Note(*[4, 60, 2])` = `Note(4, 60, 2)`),
-  `{**slovnik, "x": 1}` vloží celý slovník do nového.
-- `a, b = b, a` prohodí dvě hodnoty naráz.
-- `slovnik.get("klíč", výchozí)` vrátí hodnotu, nebo výchozí, když klíč chybí (hodí se u starších uložených souborů).
-- `setattr(obj, "attack", 0.1)` je totéž co `obj.attack = 0.1`, jen jméno atributu je v proměnné.
-- `raise NotImplementedError` v metodě rodiče znamená „tohle musí každý potomek napsat po svém“
-  (tak je udělané `Block.connect`).
-- Třída se dá předat jako hodnota: `rack.add(FilterBlock)` dostane *druh* bloku a objekt si vytvoří sám.
+### Třídy a objekty
 
-### Funkce
-
-```python
-def lane_value(lane: dict, position: float):
-    """Tohle je docstring: popis funkce v trojitých uvozovkách."""
-    ...
-    return hodnota
-```
-
-`def` vytvoří funkci, `return` vrátí výsledek. Parametr s `=` má výchozí hodnotu
-(`def __init__(self, bars: int = 1)` → `Pattern()` je totéž co `Pattern(1)`).
-
-### Třídy a objekty (tohle je důležité)
-
-**Třída** je šablona, **objekt** je konkrétní věc podle šablony. `Track` je třída, každá
-stopa v písni je jeden objekt třídy `Track`.
+**Třída** je šablona, **objekt** je konkrétní věc podle ní. Každá stopa v písni je objekt třídy `Track`.
 
 ```python
 class Track:
-    def __init__(self, name: str, channel: int):   # konstruktor: volá se při Track("Bass", 2)
-        self.name = name                            # self = ten konkrétní objekt
-        self.instrument = Instrument(channel)       # každá stopa má vlastní nástroj
+    def __init__(self, name, channel):
+        self.name = name
         self.muted = False
-
-    def pattern_at_bar(self, bar: int):             # metoda = funkce patřící objektu
-        ...
-
-track = Track("Bass", 2)      # vytvoření objektu
-track.muted = True            # změna jeho atributu
+        self.instrument = Instrument(channel)
 ```
 
-- `__init__` je **konstruktor**, nastaví objektu výchozí stav.
-- `self` je odkaz na objekt, se kterým se zrovna pracuje. `self.name` = jméno *této* stopy.
-- Metody se jménem začínajícím `_` (`_on_tick`, `_build_header`) jsou „vnitřní“: zvyk říká,
-  že je volá jen třída sama, ne ostatní soubory.
+`__init__` se zavolá při `Track("Bass", 2)` a nastaví výchozí stav. `self` je objekt, se kterým se zrovna pracuje.
 
-### Dědičnost: `class Rack(Stack)`
+**Atribut třídy** (napsaný přímo ve třídě, např. `NAME = "Delay"`) mají všechny objekty společný.
 
-Třída může **dědit** od jiné: dostane všechny její metody a může některé přepsat.
+### Dědičnost
 
-```python
-class Stack:                    # sirens/stack.py: obecný seznam prvků pod sebou
-    def add(self, item_class): ...
-    def remove(self, item): ...
-    def changed(self):
-        pass                    # obecný Stack po změně nic nedělá
+`class Rack(Stack)` znamená, že Rack umí všechno co Stack a některé metody může přepsat. `super().__init__()` zavolá konstruktor rodiče.
 
-class Rack(Stack):              # sirens/audio/rack.py: rack bloků zvuku JE Stack
-    def changed(self):          # přepsaná metoda: po změně znovu propojí bloky
-        ...
-```
+Stack po každé změně volá `self.rebuild()`. Ve Stacku nedělá nic, Rack ji přepíše a propojí zvuk. Vrstvy obrazu (`Painter`) dědí taky od Stacku, takže přidávání a mazání je napsané jen jednou. Rack volá `block.connect(sound)` a je mu jedno, jestli je to filtr nebo oscilátor. Tomu se říká **polymorfismus**.
 
-`Rack` i `Painter` (vrstvy obrazu) dědí od `Stack`, takže přidávání, mazání a posouvání
-je napsané jen jednou. Liší se jen tím, co udělají po změně.
+### Dekorátory
 
-Stejně tak všechny bloky zvuku dědí od `Block`, zdroje od `SourceBlock`, efekty od
-`EffectBlock`. Každý konkrétní blok pak doplní jen to svoje.
+`@dataclass` nad třídou vyrobí sám konstruktor z vyjmenovaných polí, hodí se na třídy, které jen nesou data (`Note`, `Param`). `@cache` si zapamatuje výsledek funkce a podruhé se stejnými argumenty ho vrátí bez počítání (`load_sound_file`).
 
-`super().__init__()` zavolá konstruktor rodiče: „nejdřív udělej, co dělá Stack, pak já přidám svoje“.
+### Vlákna
 
-**Atribut třídy** (napsaný přímo ve třídě, ne v `__init__`) mají všechny objekty společný:
-
-```python
-class OscillatorBlock(SourceBlock):
-    NAME = "Oscillator"            # jméno pro UI, stejné pro všechny oscilátory
-    PARAMS = [Param(...), ...]     # jaké slidery blok má
-```
-
-Pozor na rozdíl: atribut třídy platí, dokud objekt nedostane vlastní. `Block` má `enabled = True`
-ve třídě; když `Stack.toggle` udělá `block.enabled = False`, vznikne atribut jen u toho jednoho bloku
-a ostatní bloky mají dál `True` ze třídy.
-
-`IS_SOURCE`, `NAME`, `PARAMS`, `POST`... jsou takové „vlastnosti druhu“, podle kterých
-s blokem nebo vrstvou zachází zbytek programu, aniž by musel znát konkrétní třídu.
-Tomu se říká **polymorfismus**: rack zavolá `block.connect(flow)` a je mu jedno, jestli je to
-filtr nebo oscilátor, každý si to udělá po svém.
-
-### Dekorátory `@property` a `@dataclass`
-
-```python
-class Rack(Stack):
-    @property
-    def blocks(self):
-        return self.items
-```
-
-`@property` dovolí psát `rack.blocks` (bez závorek), jako by to byl atribut, i když je to metoda.
-Tady je to jen hezčí jméno: v racku jsou „bloky“, ve Stacku obecně „items“.
-
-```python
-@dataclass
-class Note:
-    step: int
-    pitch: int
-    length: int
-    velocity: int = 100
-```
-
-`@dataclass` je zkratka: Python sám vyrobí `__init__`, takže jde psát `Note(4, 60, 2)`
-a dostaneš objekt s `note.step == 4`, `note.pitch == 60`... Hodí se na třídy, které jen nesou data.
-
-### Vlákna (`threading`)
-
-Normálně program dělá jednu věc po druhé. **Vlákno** je druhý „pracovník“, který běží
-souběžně. `player.py` si pustí vlastní vlákno s hodinami, aby noty chodily přesně,
-i když okno zrovna něco kreslí. Když dvě vlákna sahají na stejná data, je potřeba opatrnost
-(proto v kódu uvidíš `list(pattern.notes)`: udělá se kopie seznamu, aby nevadilo,
-že ho uživatel zrovna myší mění).
+**Vlákno** je druhý „pracovník“, který běží souběžně. `player.py` má vlastní vlákno s hodinami, aby noty chodily přesně, i když okno kreslí. Protože obě vlákna sahají na stejné noty, přehrávač prochází kopii seznamu (`list(pattern.notes)`).
 
 ---
 
-## 2. pyo — knihovna na zvuk
-
-### Server
+## 2. pyo
 
 ```python
-self.server = Server(sr=44100, nchnls=2, buffersize=512, duplex=0)
-self.server.boot()      # připojí se ke zvukové kartě
-self.server.start()     # rozběhne zvukové vlákno
+self.server = Server(sr=SAMPLE_RATE, nchnls=2, buffersize=BUFFER_SIZE, duplex=0)
+self.server.boot()
+self.server.start()
 ```
 
-Server je „motor“: běží ve vlastním vlákně a pořád dokola počítá další kousek zvuku
-(512 vzorků) ze všech pyo objektů, které existují. Pyo objekty jdou tvořit až po `boot()`.
+Server je „motor“: ve vlastním vlákně pořád dokola počítá další kousek zvuku ze všech pyo objektů. Objekty jdou tvořit až po `boot()`.
 
-### Pyo objekt = signál, ne číslo
-
-```python
-osc = Sine(freq=440)          # sinusovka 440 Hz: NE jedno číslo, ale proud vzorků
-filtr = SVF(osc, freq=1000)   # filtr, který zpracovává výstup oscilátoru
-filtr.out()                   # pošli to do reproduktorů
-```
-
-Každý pyo objekt je **signál**: proud čísel, 44 100 za sekundu. Python jen řekne,
-co je s čím propojené. Jakmile objekt vznikne, server ho počítá. Parametry jako `freq=`
-můžou být číslo i jiný signál (tak se dělá modulace).
-
-Objekty, které Sirens používá nejčastěji:
+**Pyo objekt je signál**, ne číslo: proud 44 100 čísel za sekundu. `Sine(freq=440)` je sinusovka, `SVF(zvuk, freq=1000)` ji filtruje, `.out()` posílá do reproduktorů. Parametr může být číslo i jiný signál.
 
 | Objekt | Co dělá |
 |---|---|
-| `Sig(x)` | signál s konstantní hodnotou x |
-| `SigTo(x, time=0.03)` | jako Sig, ale při změně hodnoty k ní plynule dojede (za 30 ms), takže slider necvaká |
-| `Mix(seznam, voices=1)` | sečte víc signálů do jednoho |
-| `InputFader(signal)` | „zásuvka“: vstup jde vyměnit za jiný s krátkým prolnutím (`setInput`) |
-| `Notein`, `MidiAdsr` | přijímá MIDI noty, obálka noty (viz kapitola 10) |
-| `Sine`, `Noise`, `SndTable` | zdroje zvuku |
-| `SVF`, `Delay`, `Freeverb`, `Clip`, `Lookup` | úpravy zvuku |
-| `DataTable`, `NewTable` | tabulka čísel v paměti (křivka, nahraný zvuk) |
-| `TableRec` | nahrává signál do tabulky (pro analýzu) |
+| `Sig(x)` | signál s hodnotou x |
+| `SigTo(x, time=...)` | totéž, ale k nové hodnotě dojede plynule, takže to necvaká |
+| `Mix(..., voices=1)` | sečte signály |
+| `InputFader` | „zásuvka“: vstup jde vyměnit za běhu s prolnutím (`setInput`) |
+| `Notein`, `MidiAdsr` | příjem MIDI not a obálka noty |
+| `LFO`, `Sine`, `Noise` | zdroje zvuku |
+| `SVF`, `Delay`, `Freeverb`, `Clip`, `Lookup`, `Interp` | úpravy zvuku |
+| `DataTable`, `NewTable`, `SndTable` | tabulka čísel v paměti (křivka, zvuk ze souboru) |
+| `TrigEnv`, `TableRec` | přehraje tabulku na povel / nahrává do tabulky |
 
-### Víc hlasů = víc proudů v jednom objektu
+**Víc hlasů.** `Notein(poly=4)` umí 4 noty naráz a jeho výstup má 4 proudy. Oscilátor, který ho dostane jako frekvenci, se taky rozdělí na 4, takže hraje akordy bez cyklu. `len(signal)` je počet proudů.
 
-Když `Notein(poly=4)` umí hrát 4 noty naráz, `notes["pitch"]` není jeden signál, ale **4 proudy**
-(jeden na hlas). Oscilátor, který tenhle signál dostane jako `freq`, se taky sám rozdělí na 4 proudy.
-Tak jeden blok hraje akord, aniž bychom psali cyklus.
+**`mul=` a `add=`.** Skoro každý pyo objekt umí výstup vynásobit `mul` a přičíst `add`. Sirens takhle násobí signály (funkce `multiply`), proč ne hvězdičkou je v kapitole 10.
 
-### Počítání se signály: `*`, `+` a `mul=`
+**Objekt žije, dokud na něj něco odkazuje.** Proto se věci ukládají do `self.něco`, jinak by je Python smazal a zvuk by zmizel.
 
-`a * b` dvou pyo signálů vyrobí nový signál (násobení vzorek po vzorku), `a + b` je sčítá.
-Na hlasitost se ale v Sirens většinou používá parametr **`mul=`**, který má každý pyo objekt:
-`Sine(freq=440, mul=0.5)` je sinus s poloviční amplitudou. Proč ne prostě `*`: pyo si výsledek
-`a * b` uloží k objektu vlevo (`a`), a když `a` žije dlouho a `b` se zahodí, výsledek
-by běžel dál a četl uvolněnou paměť. Podrobně v kapitole 10, „Tři pravidla proti pádům“.
-
-`len(signal)` u pyo objektu = kolik má proudů (hlasů). `Mix(signal, voices=1)` je všechny sečte do jednoho.
-
-### Objekt žije, dokud na něj něco ukazuje
-
-Python objekt smaže (a pyo ho přestane počítat), jakmile na něj nevede žádná proměnná.
-Proto kód ukládá věci do `self.něco`: kdyby oscilátor byl jen v lokální proměnné, po
-skončení funkce by zmizel a zvuk s ním. Opačný problém (něco zmizí moc brzy, zatímco ho
-zvukové vlákno ještě čte) způsoboval pády; kapitola 10 vysvětluje, jak se tomu kód brání
-(`retired`, `keep()` u tabulek, `mul=` místo `*`).
-
-### MIDI
-
-MIDI je standard na posílání not. Zpráva „nota zapnuta“ má tři čísla:
-**status** (0x90 + kanál), **číslo noty** (0–127, 60 = střední C) a **sílu** (velocity 0–127,
-0 = puštění). Sirens posílá MIDI zprávy i sám sobě (`server.addMidiEvent`), takže klávesnice
-počítače, sekvencer i skutečná MIDI klávesnice jdou do nástroje stejnou cestou.
+**MIDI** je standard na posílání not. Zpráva má tři čísla: **status** (0x90 nota zapnuta, 0x80 vypnuta, plus kanál), **číslo noty** (0–127, 60 = střední C) a **velocity** (síla úhozu 0–127). Sirens posílá MIDI zprávy i sám sobě, takže klávesnice počítače, přehrávač i MIDI klávesnice jdou do nástroje stejně.
 
 ---
 
-## 3. wxPython — okna a ovládání
-
-Podrobně v kapitole 40. Tady jen slovník:
+## 3. wxPython
 
 | Pojem | Co to je |
 |---|---|
-| `wx.App` + `MainLoop()` | aplikace a nekonečná smyčka, která čeká na události (klik, klávesa, časovač) |
-| `wx.Frame` | okno s titulkem (`MainFrame`) |
-| `wx.Panel` | obdélník uvnitř okna, do kterého se dávají další prvky |
-| **sizer** (`wx.BoxSizer`) | rozvržení: skládá prvky pod sebe nebo vedle sebe a řeší jejich velikost |
-| **událost** + `Bind` | `self.Bind(wx.EVT_TIMER, self._on_tick, self.timer)` = „když tikne časovač, zavolej `_on_tick`“ |
-| `wx.Timer` | budík, který volá funkci pravidelně (Sirens: 30x za sekundu) |
-| `EVT_PAINT` + DC | když se má prvek nakreslit, wx zavolá funkci a dá jí „plátno“ (DC), na které se kreslí čáry, obdélníky, text |
-| `Refresh()` | „překresli se“: wx brzy pošle EVT_PAINT |
+| `wx.App`, `MainLoop()` | aplikace a smyčka, která čeká na události |
+| `wx.Frame`, `wx.Panel` | okno a obdélník uvnitř okna |
+| sizer (`wx.BoxSizer`) | rozvržení: skládá prvky pod sebe nebo vedle sebe |
+| událost a `Bind` | „když se stane X, zavolej funkci“ |
+| `wx.Timer` | budík, který volá funkci pravidelně |
+| `EVT_PAINT`, `Refresh()` | wx chce prvek nakreslit / požádám o překreslení |
 
-Celé okno je **řízené událostmi**: program sám nic nedělá, jen reaguje. Proto je v kódu
-tolik metod `_on_něco`.
+Program je řízený událostmi: sám nic nedělá, jen reaguje. Podrobně v kapitole 40.
 
 ---
 
-## 4. numpy — počítání s poli čísel
+## 4. numpy
 
-numpy umí počítat s celými poli čísel naráz, bez psaní cyklu v Pythonu (a stokrát rychleji).
+numpy počítá s celými poli čísel naráz, bez cyklu v Pythonu a mnohem rychleji.
 
 ```python
-import numpy as np
-a = np.zeros(512)                 # 512 nul
-b = a * 2 + 1                     # každý prvek krát 2 plus 1, naráz
-obraz = np.zeros((360, 640, 3))   # obraz: výška x šířka x 3 barvy (Sirens kreslí v 640 x 360)
-obraz[:, :, 0] = 1.0              # celý první barevný kanál na maximum
+a = np.zeros(512)
+b = a * 2 + 1
 ```
 
-- **Obraz je pole čísel**: řádky × sloupce × 3 barvy. V Sirens se počítá s desetinnými čísly
-  0..1 a až na konci se převede na 0..255 (8 bitů, `uint8`) pro zobrazení.
-- **Zvuk je taky pole čísel**: vzorky mezi -1 a 1.
-- `.shape` je rozměr pole, `.dtype` typ čísel (`float32`, `uint8`).
+- Zvuk je pole vzorků mezi -1 a 1.
+- Obraz je pole řádky × sloupce × 3 barvy (RGB). Počítá se s čísly 0..1 a na konci se převede na 0..255.
+- Pole se indexuje `[řádek, sloupec]` a osa y jde dolů.
 - `np.clip(x, 0, 1)` ořízne hodnoty do rozsahu.
-- Obraz je v Sirens v pořadí **RGB** (kanál 0 = červená). Pozor, opencv jinak běžně používá BGR,
-  ale tady se obraz nikdy nenačítá ani neukazuje přes opencv, takže je to všude konzistentně RGB.
-- Souřadnice: pole se indexuje `[řádek, sloupec]` = `[y, x]` a osa y jde **dolů** (řádek 0 je nahoře).
 
-### Doznívání („každý snímek kus ubrat“)
-
-Na víc místech (analýza, obraz) uvidíš něco jako:
-
-```python
-# sirens/visual/features.py: beat po úderu hasne, každý snímek zůstane 85 % (BEAT_FALL)
-self.beat *= BEAT_FALL
-```
-
-Hodnota nezhasne naráz, ale každý snímek se vynásobí 0,85, takže plynule klesá k nule:
-1 -> 0,85 -> 0,72 -> 0,61 ... Výsledek je plynulý a nebliká. Čím blíž je číslo k 1,
-tím pomaleji to dozní. Podobně padá spektrum v analyzátoru (o 2,5 dB za úsek). Protože se to děje „za snímek“,
-rychlost závisí na tom, kolik snímků za sekundu běží (Sirens: 30).
-
-opencv (`cv2`) v Sirens kreslí do těchhle polí tvary (kruhy, čáry), rozmazává a podobně.
-Detaily v kapitole 30.
+**Doznívání.** Hodnota se každý snímek vynásobí číslem menším než 1, takže plynule klesá k nule místo skoku. Příklad je úder v `sirens/visual/features.py` (`self.beat *= BEAT_FADE`). Čím blíž k 1, tím pomaleji doznívá.
 
 ---
 
-## 5. Zvuk fyzikálně (bez hudební teorie)
+## 5. Zvuk bez hudební teorie
 
-- **Zvuk** je chvění vzduchu. V počítači je to řada čísel (**vzorků**), každé říká, kde je
-  membrána reproduktoru v danou chvíli. Rozsah je -1 až 1; co je mimo, se ořízne a chrčí.
-- **Vzorkovací frekvence** 44 100 Hz = 44 100 vzorků za sekundu.
-- **Buffer** 512 vzorků = kousek, který server spočítá naráz (≈ 11,6 ms). Menší = menší zpoždění, ale větší zátěž.
-- **Frekvence** (Hz) = kolikrát za sekundu se vlna zopakuje = **jak vysoko** tón zní.
-  Dvojnásobná frekvence = o **oktávu** výš. 440 Hz je komorní A.
-- **MIDI číslo noty**: 60 = střední C (≈ 261,6 Hz), +1 = o půltón výš, +12 = o oktávu výš.
-  Převod na Hz: `f = 440 · 2^((n − 69) / 12)` (dělá ho pyo `Notein`).
-- **Amplituda** = jak velké je chvění = **jak hlasitě**.
-- **Tón vs. šum**: tón je pravidelná vlna (má výšku), šum jsou náhodná čísla (žádnou výšku nemá,
-  zní jako „šššš“). Bicí se dělají hlavně ze šumu a krátkých tónů.
-- **Tvar vlny** určuje **barvu** zvuku: sinus je čistý a měkký, pila (saw) ostrá a bzučivá,
-  obdélník (square) dutý.
-- **Spektrum** = rozklad zvuku na frekvence: kolik je v něm basů, středů, výšek.
-  Počítá se Fourierovou transformací (DFT), viz kapitola 30.
-- **dB (decibely)** = hlasitost v logaritmickém měřítku: -6 dB ≈ poloviční amplituda.
-- **Obálka (ADSR)** = jak se hlasitost noty mění v čase: náběh, pokles, držení, doznění.
-- **Tempo (BPM)** = počet dob za minutu. **Takt** = 4 doby. Při 120 BPM trvá takt 2 sekundy.
+- **Zvuk** je chvění vzduchu, v počítači řada **vzorků**. Co je mimo -1..1, se ořízne a chrčí.
+- **Vzorkovací frekvence** 44 100 Hz: tolik vzorků za sekundu. **Buffer** 512 vzorků je kousek, který server spočítá naráz. Menší buffer znamená menší zpoždění a větší zátěž.
+- **Frekvence** (Hz) = kolikrát za sekundu se vlna zopakuje = jak vysoko tón zní. Dvojnásobek je o **oktávu** výš.
+- **Půltón** je nejmenší krok na klaviatuře, 12 půltónů je oktáva, 100 centů je půltón.
+- **MIDI číslo noty**: +1 je o půltón výš, +12 o oktávu. Na frekvenci: `f = 440 · 2^((n − 69) / 12)`.
+- **Amplituda** = velikost chvění = hlasitost. **dB** je hlasitost v logaritmickém měřítku, -6 dB je zhruba poloviční amplituda.
+- **Tón** je pravidelná vlna a má výšku, **šum** jsou náhodná čísla bez výšky.
+- **Tvar vlny** určuje barvu: sinus je měkký, pila ostrá, obdélník dutý.
+- **Spektrum** říká, kolik je ve zvuku kterých frekvencí (DFT, kapitola 30).
+- **Obálka (ADSR)** je změna hlasitosti noty v čase.
+- **Tempo (BPM)** = dob za minutu. **Takt** = 4 doby.
+
+---
+
+## Co se může ptát u zkoušky
+
+**Co je třída a co objekt?** Třída je šablona, objekt konkrétní věc podle ní (`Track` a jedna stopa).
+
+**K čemu je dědičnost?** Společný kód je napsaný jednou. Rack i Painter dědí správu seznamu ze Stacku, všechny bloky dědí od `Block`.
+
+**Čím se liší pyo objekt od čísla?** Je to signál, který server počítá pořád. Python jen propojuje objekty a mění parametry.
+
+**Co je MIDI zpráva?** Status s kanálem, číslo noty a velocity.
+
+**Proč `SigTo` a ne skok hodnoty?** Skok uprostřed vlny je slyšet jako cvaknutí.
+
+**Co je frekvence a oktáva?** Počet kmitů za sekundu, oktáva je její zdvojnásobení.

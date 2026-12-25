@@ -1,115 +1,113 @@
 # 99 — Slovníček
 
-Abecedně. Podrobnější vysvětlení je v kapitole v závorce.
+V závorce je kapitola s podrobnostmi.
 
-**ADSR** — obálka noty: Attack (náběh), Decay (pokles), Sustain (úroveň při držení), Release (doznění). (10)
+**ADSR (obálka)** — průběh hlasitosti noty: náběh, pokles, držená úroveň, doznění. (10)
 
-**Aliasing** — falešné tóny, když signál obsahuje vyšší frekvence, než vzorkování zvládne zachytit. (10)
+**Alikvoty** — tišší sinusovky na násobcích frekvence noty (u struny skoro násobcích), dávají tónu barvu. (10)
 
-**Amplituda** — velikost chvění = hlasitost. (01)
+**Amplituda** — velikost kmitu, určuje hlasitost. (01)
 
-**Aranžmá (arrangement)** — co která stopa hraje v kterém taktu písně; časová osa na Song. (20)
+**Aranžmá (arrangement)** — který pattern hraje stopa v kterém taktu. (20)
 
 **Atribut** — proměnná patřící objektu (`self.name`) nebo třídě (`NAME`). (01)
 
-**Beat (úder)** — chvíle, kdy pásmo 100–300 Hz (začátek kopáku) prudce vyskočí oproti minulému snímku. (30)
+**Beat (úder)** — chvíle, kdy pásmo 100–300 Hz prudce vyskočí. (30)
 
-**Blok** — jeden díl zvuku nástroje: zdroj (vyrábí zvuk) nebo efekt (upravuje ho). (10)
+**Blok** — díl zvuku nástroje: zdroj (vyrábí) nebo efekt (upravuje). (10)
 
-**BPM** — tempo, počet dob za minutu. (01, 20)
+**BPM** — tempo, počet dob za minutu. (20)
 
-**Buffer** — kousek vzorků, který zvuková karta zpracuje naráz (512 = ~11,6 ms). (01)
+**Buffer** — kousek vzorků zpracovaný naráz, v Sirens 512. (01)
 
-**Callback** — funkce, kterou předáš jinému kódu, aby ji zavolal, až se něco stane (`on_change`). (40)
+**Callback** — funkce předaná jinému kódu, aby ji zavolal, až se něco stane. (40)
 
-**DC (device context)** — „plátno“ ve wx, na které se v EVT_PAINT kreslí. (40)
+**Canvas** — naše třída, ze které dědí všechny ručně kreslené prvky. (40)
 
-**dB (decibel)** — logaritmická míra hlasitosti; -6 dB ≈ poloviční amplituda. (01, 30)
+**Capture (myši)** — prvek dostává události myši i mimo sebe, dokud je nepustí. (40)
 
-**Dědičnost** — třída přebírá metody jiné třídy (`class Rack(Stack)`). (01)
+**Crossfader** — naše třída, která vymění znějící zvuk s krátkým prolnutím. (10)
 
-**DFT / FFT** — Fourierova transformace: rozklad úseku zvuku na frekvence. FFT je rychlý algoritmus pro totéž; my počítáme DFT podle definice. (30)
+**DC** — plátno ve wx, na které se kreslí při překreslení. (40)
 
-**Docstring** — popis funkce nebo třídy v trojitých uvozovkách hned pod `def` / `class`. (01)
+**dB (decibel)** — logaritmická míra hlasitosti, -6 dB je asi poloviční amplituda. (30)
 
-**Doba / takt / krok / tik** — doba = jeden úder tempa; takt = 4 doby; krok = jedno políčko mřížky patternu (16 na takt, v jemné mřížce 48); tik = 1/48 taktu, nejmenší jednotka přehrávače. (20)
+**Dědičnost** — třída přebírá metody jiné třídy (`class Painter(Stack)`). (01)
 
-**Envelope (obálka)** — jak se hlasitost noty mění v čase, viz ADSR. (10)
+**DFT / FFT** — rozklad úseku zvuku na frekvence. FFT je rychlý algoritmus pro totéž, my počítáme DFT podle definice. (30)
 
-**Event / událost** — něco, co se stalo (klik, klávesa, časovač); wx na to zavolá navázanou funkci. (40)
+**Doba / takt / krok / tik** — doba je úder tempa, takt 4 doby, krok políčko mřížky (16 na takt), tik třetina kroku. (20)
 
-**Feedback** — vrstva obrazu, která pokračuje z minulého snímku, takže vznikají stopy a ozvěny. (30)
+**Docstring** — popis funkce nebo třídy v trojitých uvozovkách. (01)
 
-**Frekvence (Hz)** — kolikrát za sekundu se vlna opakuje = jak vysoko tón zní. (01)
+**Event (událost)** — klik, klávesa, časovač; wx na ni zavolá navázanou funkci. (40)
 
-**Grid (mřížka)** — dělení taktu v patternu; v Sirens buď 16 kroků na takt (šestnáctiny), nebo jemná mřížka (Fine) po 48, kde je krok stejně dlouhý jako tik. (20)
+**Feedback** — vrstva obrazu, která pracuje s minulým snímkem. (30)
 
-**Hann (okno)** — křivka, kterou se před DFT ztlumí kraje úseku. (30)
+**Fokus** — prvek, kterému právě chodí stisky kláves. (50)
 
-**Hlas (voice)** — jedna současně znějící nota nástroje; nástroj jich má 8. (10)
+**Frekvence (Hz)** — počet kmitů za sekundu, výška tónu. (01)
 
-**InputFader** — pyo „zásuvka“, kde jde vyměnit vstup s krátkým prolnutím. (10)
+**Hann (okno)** — křivka, která před DFT ztlumí kraje úseku. (30)
 
-**JSON** — textový formát dat (slovníky, seznamy, čísla, texty), do kterého se ukládá práce. (20)
+**Harmonické** — alikvoty na přesných násobcích základní frekvence: 2f, 3f... (10)
 
-**Komentář** — text za `#`, Python ho ignoruje, je pro lidi. (01)
+**Hlas (voice)** — jedna současně znějící nota nástroje, nástroj má 4. (10)
 
-**Lambda** — malá funkce bez jména (`lambda: self._select_tab("Song")`). (01)
+**JSON** — textový formát, do kterého se ukládá práce. (20)
 
-**Layer (vrstva)** — jeden díl obrazu: tvar nebo efekt. (30)
+**Koš (bin)** — jedna frekvence ve spektru, po 21,5 Hz. (30)
 
-**Logaritmická stupnice** — stupnice, kde stejný kus pruhu = stejný *násobek* (ne přírůstek); hodí se na frekvence a časy. (40)
+**Lambda** — malá funkce bez jména. (01, 40)
+
+**Layer (vrstva)** — díl obrazu: tvar nebo efekt. (30)
+
+**LFO** — velmi pomalá vlna, kterou není slyšet, jen s něčím hýbe (třeba s filtrem). V pyo se tak jmenuje i oscilátor, který umí slyšitelné tóny. (10)
+
+**Logaritmická stupnice** — stejný kus pruhu znamená stejný násobek. (40)
 
 **MIDI** — standard pro noty: kanál, číslo noty (60 = C4), síla 0..127. (01)
 
-**`mul=`** — parametr pyo objektu, který násobí jeho výstup (hlasitost). (10)
+**`mul=`** — parametr pyo objektu, kterým se násobí jeho výstup. (10)
 
-**numpy pole (array)** — pole čísel, se kterým jde počítat naráz; obraz i úsek zvuku jsou pole. (01)
+**numpy pole** — pole čísel, se kterým se počítá naráz. (01)
 
-**Objekt** — konkrétní věc vytvořená podle třídy. (01)
+**Objekt / třída** — třída je šablona, objekt konkrétní věc podle ní. (01)
 
-**Oktáva** — dvojnásobná frekvence; o 12 MIDI čísel výš. (01)
+**Oktáva** — o 12 MIDI čísel výš, dvojnásobná frekvence. (50)
 
-**Pattern** — krátký úsek not (1, 2 nebo 4 takty) jedné stopy, A až H. (20)
+**Pattern** — úsek not jedné stopy (1, 2 nebo 4 takty), A až H. (20)
 
-**Piano roll** — mřížka na Song, kde se kreslí noty: vodorovně čas, svisle výška. (50)
+**Pen** — naše třída s kreslicími příkazy pro `Canvas`. (40)
 
-**Preset** — uložený zvuk jedné stopy (obálka a bloky, bez not) v souboru JSON; na Sound se ukládá a načítá tlačítky Save / Load. (50)
+**Piano roll** — mřížka na Song, kde se kreslí noty. (50)
 
-**Pyo objekt** — signál, který počítá pyo server: oscilátor, filtr, tabulka... (01)
+**Preset** — uložený zvuk jedné stopy bez not. (50)
 
-**Rack** — seznam bloků jednoho nástroje, zvuk teče shora dolů. (10)
+**Pyo objekt** — signál nebo tabulka, se kterou pracuje pyo server. (01)
 
-**Refresh** — žádost ve wx, aby se prvek překreslil. (40)
+**Rack** — bloky jednoho nástroje, zvuk teče shora dolů. (10)
 
-**RGB** — barva ze tří složek: červená, zelená, modrá. (30)
+**Refresh** — žádost, aby se prvek překreslil. (40)
 
-**Sample rate** — vzorků za sekundu, v Sirens 44 100. (01)
+**Sample rate** — vzorků za sekundu, 44 100. (01)
 
-**Server (pyo)** — motor pyo, který ve vlastním vlákně počítá zvuk. (01, 10)
+**Server (pyo)** — motor pyo, počítá zvuk ve vlastním vlákně. (10)
 
-**Sizer** — rozvržení prvků ve wx (pod sebe / vedle sebe). (40)
+**Sizer** — rozvržení prvků ve wx. (40)
 
-**Slider** — pruh, kterým se nastavuje číslo; v Sirens vlastní kreslený (`slider.py`). (40)
+**Spektrum** — jak silně je ve zvuku která frekvence. (30)
 
-**Spektrum** — kolik je ve zvuku které frekvence. (30)
+**Stack** — seznam prvků pod sebou, dědí z něj Rack i Painter. (20)
 
-**Stack** — obecný seznam prvků pod sebou, ze kterého dědí Rack i Painter. (20)
+**Stopa (track)** — jeden nástroj s patterny a řádkem na časové ose. (20)
 
-**Stopa (track)** — jeden nástroj s vlastními patterny a řádkem na časové ose. (20)
+**Tooltip** — nápověda, která se ukáže po najetí myší. (40)
 
-**Tabulka (pyo table)** — řada čísel v paměti: křivka, nahraný zvuk. (10)
+**uint8 / float32** — celá čísla 0..255 / desetinná čísla. (30)
 
-**Thread / vlákno** — část programu, která běží souběžně s ostatními. (01)
+**Velocity** — síla zahrání noty, 1 až 127. (20)
 
-**Timer (wx.Timer)** — budík, který pravidelně volá funkci; Sirens 30x za sekundu. (40)
+**Vlákno (thread)** — část programu běžící souběžně s ostatními. (01)
 
-**Třída** — šablona pro objekty (`class Track:`). (01)
-
-**uint8 / float32** — typ čísel v poli: celá 0..255 (zobrazení) / desetinná (výpočty). (30)
-
-**Velocity (síla)** — jak silně je nota zahraná = jak hlasitě zazní, 1..127. (20)
-
-**Vyhlazování** — hodnota se k nové blíží postupně („kus starého + kus nového“), aby neblikala. (01)
-
-**Vzorek (sample)** — jedno číslo zvuku, poloha membrány v jednom okamžiku, -1..1. (01)
+**Vzorek (sample)** — jedno číslo zvuku v jednom okamžiku, -1 až 1. (01)

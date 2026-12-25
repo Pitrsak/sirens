@@ -1,486 +1,172 @@
-# 20 — Spuštění, data aplikace, píseň, přehrávač, ukládání
+# 20 — Data aplikace, píseň, přehrávač, ukládání
 
-## Úvod: co tahle část dělá
-
-Tahle kapitola je o "mozku" aplikace, který není vidět. Okna a tlačítka jsou jinde (ve složce `sirens/ui/`), tady jsou data a logika pod nimi:
-
-- **spuštění programu** (`main.py`, `sirens/__main__.py`, `sirens/__init__.py`),
-- **slidery obecně** (`sirens/param.py`) a **seznam věcí pod sebou** (`sirens/stack.py`),
-- **píseň** jako data: stopy, patterny, noty, časová osa (`sirens/song.py`),
-- **přehrávač**, který podle těch dat posílá noty nástrojům ve správný čas (`sirens/audio/player.py`),
-- **ukládání a načítání** do souboru JSON a autosave (`sirens/session.py`).
-
-Kde to v aplikaci uvidíš:
-
-| Co | Kde v aplikaci |
-|---|---|
-| Spuštění | `python main.py` nebo `python -m sirens` |
-| Píseň, stopy, patterny | záložka **Song**: editor patternu (mřížka s notami), časová osa, panel vpravo (Mode Loop / Song, tempo, délka písně, Add track, Duplicate, Remove) |
-| Přehrávač | tlačítko **Play / Stop** vpravo nahoře a mezerník |
-| Uložení / načtení | tlačítka **Save** a **Open** v hlavičce, autosave sám na pozadí |
-| Kopírování zvuku stopy | záložka **Sound** (kopírovat / vložit zvuk), využívá `session.sound_of` a `apply_sound` |
-| Preset zvuku | záložka **Sound**, skupina **Preset**: Save / Load do souboru `.json` (složka `assets/presets`) |
-
-## Jak to spolu souvisí
-
-Data písně:
+Data a logika pod okny: `sirens/param.py`, `stack.py`, `notes.py`, `song.py`, `audio/player.py` a `session.py`. V aplikaci je to záložka **Song**, tlačítko **Play / Stop** (nebo mezerník), **Save / Open** v liště a presety na záložce Sound.
 
 ```
-Song                          (sirens/song.py)
- ├─ tempo, bars
- └─ tracks: [Track, Track, ...]          až 8 stop
-       ├─ instrument: Instrument         nástroj stopy (obálka + rack bloků), MIDI kanál 1..8
-       ├─ patterns: {"A": Pattern, ..., "H": Pattern}
-       │      └─ notes: [Note, Note, ...]      Note = (step, pitch, length, velocity)
-       ├─ current: "A"                    právě editovaný pattern
-       └─ arrangement: {0: "A", 1: "A", 4: "B"}   takt -> pattern (časová osa)
+Song                      tempo, bars
+ └─ tracks                až 8 stop
+      ├─ instrument       nástroj stopy, MIDI kanál 1..8
+      ├─ patterns         "A" až "H", v každém seznam not Note(step, pitch, length, velocity)
+      ├─ current          pattern, který se upravuje
+      └─ arrangement      časová osa: číslo taktu -> jméno patternu
 ```
 
-Přehrávání:
+## `param.py`: slidery
 
-```
-vlákno hodin (Player._run)
-   │  každých ~40 ms (1/48 taktu) zavolá
-   ▼
-Player._on_tick
-   ├─ vypne noty, kterým skončila délka   ──► engine.send_note(kanál, výška, 0)
-   ├─ spočítá, kde v písni jsme (takt, tik v taktu)
-   └─ zahraje noty, které na tomhle tiku začínají   ──► engine.send_note(kanál, výška, síla)
-                                                           │
-                                                           ▼
-                                            pyo server ► Notein v Instrument ► zvuk
-```
+Bloky zvuku, vrstvy obrazu i nástroj mají slidery. Každý jen **popíše**, jaké má (`PARAMS`), a okno je vyrobí jedním společným kódem.
 
-Ukládání a autosave:
+`Param` je dataclass: `label`, `low`, `high`, `default`, `unit`, `step` (skoky), `logarithmic`, `choices`, `help`.
 
-```
-Song + Painter ──session.capture()──► slovník (dict)
-                                                   │
-                 ┌─────────────────────────────────┼─────────────────────────────┐
-                 ▼                                 ▼                             ▼
-     session.write(soubor)            session.write(session.AUTOSAVE)        (záložka Sound)
-     Save                             každé 2 s v _on_tick                   sound_of / apply_sound
-                 │
-                 ▼
-     session.read(soubor)
-                 │
-                 └──────────► session.restore()
-                          (postaví píseň a obraz znovu)
-```
+- `position_of` a `value_at` převádějí mezi hodnotou a polohou slideru (0 až 1). U logaritmického slideru (frekvence, časy) jde jemně nastavit malé hodnoty a přitom dojet na velké.
+- `closest_allowed` zaokrouhlí na krok a ořízne do mezí.
+- `choice(...)` je zkratka pro volbu z možností. Hodnota je číslo vybrané možnosti (0 = první).
 
-## Pojmy z Pythonu, které tu potkáš
+`Adjustable` je základ všeho se slidery: drží slovník `settings` (popisek -> hodnota) a má `get`, `set`, `load_settings`. `load_settings` nastaví jen slidery, které věc opravdu má. Potomci si `set` přepíšou, aby se změna projevila ve zvuku.
 
-Než půjdeme po souborech, rychlý slovníček. Každý pojem je vysvětlený ještě jednou u místa, kde se poprvé objeví.
+## `stack.py` a `notes.py`
 
-- **Modul** = jeden `.py` soubor. **Balíček (package)** = složka s moduly a souborem `__init__.py`. `import sirens.song` načte soubor `sirens/song.py`.
-- **Třída (class)** = šablona pro objekty. `Song()` vyrobí jeden konkrétní objekt (instanci). `self` je "ten objekt, se kterým metoda zrovna pracuje". `__init__` je funkce, která se zavolá při vytvoření objektu a nastaví mu výchozí hodnoty.
-- **Dědičnost**: `class Rack(Stack)` znamená, že Rack umí všechno, co Stack, a může si některé metody **přepsat** (override) po svém.
-- **Slovník (dict)** = tabulka klíč -> hodnota, např. `{0: "A", 1: "A"}`. **Seznam (list)** = pořadí hodnot, např. `[1, 2, 3]`. **N-tice (tuple)** = seznam, který se nedá měnit, např. `(1, 2, 4)`.
-- **None** = "nic". Funkce, která nic nenašla, vrátí `None`. Zápis `Track | None` v hlavičce funkce říká "vrátí Track, nebo None".
-- **Typové nápovědy** (`bars: int`, `-> float`) Python nekontroluje, jsou to jen poznámky pro čtenáře.
+`Stack` je seznam prvků pod sebou s `add`, `remove`, `clear`, `toggle`, `move_up`, `move_down`. Po každé změně volá `rebuild`. `Rack` ji přepisuje a propojuje zvuk, `Painter` nechává prázdnou. `add` dostává **třídu** (např. `DelayBlock`) a objekt vytvoří sám, takže Stack nemusí znát druhy bloků. `toggle` prvek nesmaže, jen přepne `enabled`.
 
-## Soubor po souboru
+`notes.py`: `note_name(60)` vrátí `C4`, `is_black_key` pozná černou klávesu. `H` je české značení.
 
-### `main.py` a `sirens/__main__.py`: spuštění
+## `song.py`: píseň jako data
 
-`main.py` je jen "startovací tlačítko":
+### Čas
+
+- **Doba** je jedno ťuknutí do rytmu, **tempo** je počet dob za minutu.
+- **Takt** jsou 4 doby. Takty na ose se číslují od 0 (na obrazovce od 1).
+- **Krok** je políčko mřížky, 16 na takt (šestnáctina).
+- **Tik** je nejmenší jednotka přehrávače, 48 na takt, tedy 3 na krok.
+
+### `Note` a `Pattern`
+
+`Note` má `step` (začátek v krocích), `pitch` (MIDI číslo), `length` (délka v krocích) a `velocity` (síla, výchozí 100).
+
+`Pattern` je kus hudby na 1, 2 nebo 4 takty (`bars`) se seznamem `notes`.
+
+- `steps()` je počet políček, `ticks()` délka v ticích.
+- `note_at(step, pitch)` najde notu, která na políčku zní.
+- `set_bars` při zkrácení smaže noty, které začínají za koncem.
+
+### `Track`
+
+Stopa má jméno, `muted`, vlastní `Instrument`, osm patternů, `current`, `arrangement` a `view_low` (jen kam je odrolovaná mřížka).
 
 ```python
-from sirens.__main__ import main
-
-if __name__ == "__main__":
-    main()
+    def pattern_at_bar(self, bar):
+        name = self.arrangement.get(bar)
+        if name is None:
+            return None, 0
+        first_bar = bar
+        while self.arrangement.get(first_bar - 1) == name:
+            first_bar -= 1
+        pattern = self.patterns[name]
+        return pattern, (bar - first_bar) % pattern.bars
 ```
 
-**`if __name__ == "__main__":`** Každý modul má proměnnou `__name__`. Když soubor spustíš přímo (`python main.py`), má hodnotu `"__main__"`. Když ho někdo jen importuje, má hodnotu jména modulu. Takže kód pod tou podmínkou se spustí jen při přímém spuštění, ne při importu.
+Odpovídá na otázku „co stopa hraje v tomhle taktu a kolikátý takt patternu to je“. Smyčka couvá na začátek souvislého úseku. Zbytek po dělení pak pattern opakuje dokola: 2taktový pattern položený na takty 4–7 hraje v taktu 6 znovu svůj první takt.
 
-**`python -m sirens`** spustí balíček `sirens` jako program. Python v tom případě hledá soubor `sirens/__main__.py`. Proto jde aplikace spustit oběma způsoby a oba skončí ve stejné funkci `main()`.
+### `Song`
 
-`sirens/__main__.py:12`:
+Drží `tempo` (110), `bars` (délka osy, 32) a `tracks`.
+
+- `add_track` dá nové stopě první volný MIDI kanál 1–8. Když žádný není, vrátí `None`.
+- `remove_track` vyprázdní rack (nástroj ztichne) a stopu odstraní.
+- `used_bars` je číslo posledního obsazeného taktu + 1, nejméně 1. Takty za koncem písně se nepočítají, ale zůstanou uložené.
+- `seconds` je délka celé osy, `outputs` zvukové výstupy nástrojů pro engine.
+
+## `player.py`: přehrávač
+
+Hodiny, které 48x za takt tiknou a pošlou noty, které mají začít nebo skončit.
+
+Režim `mode` je **Loop** (každá stopa dokola hraje svůj právě upravovaný pattern) nebo **Song** (hraje se časová osa od `start_bar`, které se nastaví klikem na čísla taktů). `next_tick` je tik, který se zahraje příště, `playing_tick` ten, který právě hraje (podle něj okno kreslí ukazatel). `sounding_notes` jsou noty, které čekají na vypnutí.
+
+### Vlákno a přesný čas
 
 ```python
-def main() -> None:
-    app = wx.App()
-    engine = AudioEngine()
-    frame = MainFrame(engine)
-    frame.Show()
-    app.MainLoop()
+    def run_clock(self):
+        next_tick_time = time.perf_counter()
+        while self.playing:
+            self.play_tick()
+            next_tick_time += self.seconds_per_tick()
+            time.sleep(max(0, next_tick_time - time.perf_counter()))
 ```
 
-Řádek po řádku:
+Hodiny běží ve vlastním vlákně, protože časovač okna se zpožďuje, když se kreslí. Čas dalšího tiku se počítá od **minulého plánovaného** času, ne od „teď“, takže se drobná zpoždění nesčítají. `perf_counter` jsou přesné hodiny na krátké úseky.
 
-1. `wx.App()` vytvoří wxPython aplikaci. Musí existovat dřív než jakékoli okno.
-2. `AudioEngine()` nastartuje **pyo server** (to je ta část pyo, která mluví se zvukovou kartou). Musí běžet dřív, než se vytvoří první pyo objekty (bloky, nástroje), jinak pyo vyhodí chybu. Proto je engine před oknem: okno při svém vytvoření rovnou vyrábí stopu s nástrojem.
-3. `MainFrame(engine)` vytvoří hlavní okno a předá mu engine.
-4. `frame.Show()` okno ukáže.
-5. `app.MainLoop()` je **smyčka událostí**: program tu "visí" a čeká na kliknutí, klávesy, časovače a volá na ně správné funkce. Skončí, až se zavře okno.
+`seconds_per_tick` je `60 / tempo` (doba) krát 4 doby děleno 48 tiky. Při tempu 120 asi 42 ms. Tempo se čte při každém tiku, změna se projeví hned.
 
-`sirens/__init__.py` jen dělá ze složky balíček a nese číslo verze `__version__ = "0.1.0"`.
+`play` spustí vlákno (`daemon=True` nebrání ukončení programu). `stop` nastaví `playing = False`, počká na vlákno (`join`) a vypne všechny znějící noty, jinak by zněly dál.
 
-### `sirens/param.py`: popis slideru a základ pro všechno se slidery
-
-Problém, který to řeší: zvukové bloky, vrstvy obrazu, i nástroj mají slidery. Kdyby měl každý svůj ručně psaný panel, bylo by to hodně opakovaného kódu. Místo toho každá věc jen **popíše**, jaké slidery má, a UI je vykreslí jednou společnou funkcí (`Sidebar.add_params`).
-
-**Dataclass** (`sirens/param.py:12`): dekorátor `@dataclass` nad třídou řekne Pythonu "tohle je jen balík dat", a Python sám vyrobí `__init__` z vyjmenovaných polí. Takže `Param("Frequency", 20, 20000, 440, "Hz", log=True)` funguje, aniž bys psal `__init__`. Pole s `= ...` mají výchozí hodnotu a dají se vynechat.
-
-Pole `Param`:
-
-| pole | význam |
-|---|---|
-| `label` | popisek, zároveň klíč, pod kterým je hodnota uložená |
-| `lo`, `hi` | nejmenší a největší hodnota |
-| `default` | výchozí hodnota (dvojklik na slider ji vrátí) |
-| `unit` | jednotka, např. `"Hz"` |
-| `log` | logaritmický slider, pro frekvence a časy (aby šlo jemně nastavit malé hodnoty, třeba 20 až 200 Hz, a přitom dojet až na 20 000 Hz) |
-| `help` | krátké vysvětlení pod sliderem |
-| `step` | větší než 0 = slider skáče po krocích (1 = celá čísla) |
-| `choices` | místo slideru řada tlačítek |
-
-`Choice(...)` (`sirens/param.py:26`) je zkratka pro parametr s možnostmi (např. tvar vlny Sine / Saw / Square). Vrátí obyčejný `Param` od 0 do počtu možností minus 1, s krokem 1. Hodnota je tedy číslo vybrané možnosti (0 = Sine, 1 = Saw...).
-
-`Adjustable` (`sirens/param.py:36`) je **základní třída** pro všechno, co má slidery. Dědí z ní `Instrument`, `Block` a `Layer`.
+### Jeden tik
 
 ```python
-def __init__(self):
-    self.settings = {p.label: p.default for p in self.PARAMS}
+    def play_tick(self):
+        self.end_finished_notes()
+        if self.next_tick >= self.end_tick():
+            self.next_tick = self.first_tick()
+        for track in self.song.tracks:
+            if not track.muted:
+                self.start_notes(track)
+        self.playing_tick = self.next_tick
+        self.next_tick += 1
 ```
 
-- `{p.label: p.default for p in self.PARAMS}` je **dict comprehension**: zkrácený zápis "projdi všechny parametry a z každého udělej dvojici popisek -> výchozí hodnota". Výsledek je třeba `{"Attack": 0.01, "Decay": 0.3, ...}`.
-- `self.PARAMS` je seznam definovaný v potomkovi (třída `Instrument` má svůj, `Block` svůj). V `Adjustable` je prázdný.
-- `get` a `set` jen čtou a zapisují do `settings`. Potomci si `set` přepíšou, aby změna šla rovnou i do zvuku (např. `Instrument.set` při změně "Volume" posune hlasitost v pyo).
+1. `end_finished_notes` ubere každé znějící notě tik a při nule pošle `note_off`. Je první, protože stejná výška může na jednom tiku skončit i začít.
+2. Na konci se skočí na začátek. `end_tick` je v Loop délka nejdelšího upravovaného patternu, v Song konec posledního obsazeného taktu.
+3. Neztlumené stopy spustí noty.
 
-### `sirens/stack.py`: seznam věcí pod sebou
+`pattern_and_tick` určí, co stopa hraje: v Loop `next_tick % pattern.ticks()` (kratší pattern se opakuje), v Song přes `pattern_at_bar`. `start_notes` pak spustí noty, pro které `note.step * TICKS_PER_STEP` je právě tenhle tik, a zapíše `SoundingNote` s počtem tiků do konce. Prochází kopii `list(pattern.notes)`, protože uživatel může zrovna klikat do mřížky.
 
-`Stack` (`sirens/stack.py:10`) je seřazený seznam prvků, které uživatel skládá pod sebe: bloky zvuku v racku nástroje a vrstvy obrazu. Umí `add`, `remove`, `clear`, `toggle` (vypnout/zapnout) a `move` (posunout nahoru/dolů). Po každé změně zavolá `self.changed()`.
+## `session.py`: ukládání
 
-V samotném `Stack` jsou `create` a `changed` skoro prázdné. Jde o **háčky (hooks)** pro potomky:
+**JSON** je textový formát, který vypadá skoro jako slovníky a seznamy v Pythonu. Klíče v něm musí být text, proto se takty ukládají jako `"3"` a při načtení se převádějí `int(bar)`.
 
-- `Rack(Stack)` (v `sirens/audio/rack.py`) přepíše `create`, protože blok potřebuje při vytvoření dostat svůj nástroj: `block_class(self.instrument)`. A přepíše `changed`, kde znovu propojí zapnuté bloky shora dolů a pošle výsledek nástroji.
-- `Painter(Stack)` (v `sirens/visual/painter.py`) přepisovat nic nemusí, vrstvy se zpracují až při kreslení.
+Ukládá se jen to, co vytvořil uživatel. Pyo objekty se při načtení postaví znovu.
 
-Pár detailů:
+- `capture` posbírá tempo, délku, stopy a vrstvy obrazu.
+- `capture_sound` je zvuk stopy: `"instrument"` (obálka a Volume) a `"blocks"` (jméno, hodnoty, `extra`, `enabled`).
+- Nedotčené patterny (`is_untouched`) se neukládají. Noty jsou seřazené a zapsané jako slovníky (`asdict`).
+
+`restore` postaví aplikaci ze slovníku: smaže stopy (prochází kopii seznamu, protože z něj maže), nastaví tempo a délku, vytvoří stopy a vrstvy. Prázdný slovník dá novou píseň s jednou stopou, slovník bez `"tracks"` odmítne. Blok nebo vrstva s neznámým jménem se vynechá. `restore_note` umí i starší zápis noty jako seznam.
+
+`restore_sound` vyprázdní rack, přidá bloky podle jmen (`BLOCKS_BY_NAME`) a nakonec zavolá `rebuild`, protože některé mohly být uložené vypnuté.
+
+`duplicate_track` stopu převede na slovník a načte ho do nové. Časová osa zůstane prázdná, jinak by kopie jen hrála přes originál.
+
+### Zápis do souboru
 
 ```python
-def add(self, item_class):
-    item = self.create(item_class)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    unfinished = path.with_suffix(".tmp")
+    unfinished.write_text(json.dumps(rounded(data), indent=2), encoding="utf-8")
+    os.replace(unfinished, path)
 ```
 
-`item_class` je **třída**, ne objekt (třeba `Filter`). V Pythonu se třída dá předat jako hodnota a zavolat později. Tím pádem `Stack` nemusí vědět, jaké druhy bloků existují.
+Nejdřív se zapíše dočasný soubor a ten se jedním krokem přejmenuje. Když program spadne uprostřed zápisu, starý soubor zůstane celý. `rounded` zkrátí desetinná čísla na 4 místa, aby byl soubor čitelný.
 
-```python
-self.items[i], self.items[j] = self.items[j], self.items[i]
-```
+### Preset a autosave
 
-Prohození dvou prvků. Pravá strana se nejdřív vyhodnotí celá (vznikne dvojice), pak se přiřadí doleva. Žádná pomocná proměnná není potřeba. Podmínka `if 0 <= j < len(self.items)` hlídá, aby se prvek nahoře nedal posunout ještě výš (a dole níž).
+**Preset** je `capture_sound` jedné stopy v souboru, bez not, takže jde nahrát do jakékoli stopy. Tlačítka jsou na záložce Sound (`sirens/ui/sound_page.py`), stejné funkce používá **Copy sound / Paste sound**. Soubory jsou v `assets/presets`.
 
-`toggle` prvek nesmaže, jen přepne `item.enabled`. Vypnutý blok si nechá nastavení, rack ho jen přeskočí.
+**Autosave** řídí hlavní okno: každé 2 sekundy a při zavření zapíše práci do `~/.sirens/autosave.json`, jen když se změnila, a při startu ji načte. Když se nepodaří otevřít soubor přes Open (`BROKEN_FILE_ERRORS`), okno vrátí předchozí stav.
 
-### `sirens/song.py`: píseň jako data
+---
 
-Tohle je nejdůležitější soubor kapitoly. Popisuje, **co** se má hrát. Sám nic nehraje, to dělá přehrávač.
+## Co se může ptát u zkoušky
 
-#### Čas: takt, doba, krok, tik
+**1. Proč 48 tiků na takt?** Krok jsou 3 tiky. Noty začínají jen na krocích, ale Stop čeká, až doběhne právě rozběhnutý tik, takže s kratším tikem zareaguje rychleji.
 
-Bez hudební teorie:
+**2. Jak se spočítá délka tiku?** `60 / tempo * 4 / 48` sekund, počítá se při každém tiku znovu.
 
-- **Doba** je jedno "ťuknutí", když počítáš do rytmu. **Tempo** v BPM (beats per minute) říká, kolik dob je za minutu. Při tempu 120 trvá doba 60 / 120 = 0,5 s.
-- **Takt** je kus času o 4 dobách (`BEATS_PER_BAR = 4`). Při tempu 120 tedy 2 sekundy. Časová osa je rozdělená na takty, číslují se od 0.
-- **Krok** je políčko v mřížce editoru patternu. Normálně je kroků 16 na takt (`STEPS_PER_BAR = 16`), takže jeden krok = šestnáctinová nota, 4 kroky na dobu. Pattern si ale může přepnout **jemnou mřížku (Fine)**, která má 48 kroků na takt (viz `Pattern` níže). (Dřív tu byly i trioly, kdy měl takt 12 nebo 24 kroků; ty jsme zahodili a jemná mřížka je nahrazuje.)
-- **Tik** je nejmenší jednotka času přehrávače. `TICKS_PER_BAR = 48` tiků na takt, takže jeden krok šestnáctinové mřížky = `48 // 16` = 3 tiky. U jemné mřížky je krok přesně 1 tik.
-- Povolené mřížky jsou v n-tici `GRIDS = (STEPS_PER_BAR, TICKS_PER_BAR)`, tedy `(16, 48)`.
+**3. Proč vlastní vlákno a ne časovač okna?** Časovač kolísá podle překreslování a rytmus by nebyl pravidelný.
 
-#### `Note` (`sirens/song.py:37`)
+**4. Jak to, že rytmus neujíždí?** Další čas se přičítá k plánovanému, ne k aktuálnímu, zpoždění se nesčítají.
 
-Dataclass se čtyřmi čísly:
+**5. Jak přehrávač pozná, kdy notu vypnout?** Pamatuje si u ní, kolik tiků zbývá, a každý tik jeden ubere.
 
-- `step`: na kterém kroku nota začíná (od začátku patternu),
-- `pitch`: jak vysoko, jako **MIDI číslo** (60 = C4, střed klavíru; +1 = o půltón výš, +12 = o oktávu výš, tj. dvojnásobná frekvence),
-- `length`: jak dlouho zní, v krocích,
-- `velocity`: síla úhozu 1..127, tj. jak nahlas (MIDI standard).
+**6. Co když program spadne při ukládání?** Zapisuje se do `.tmp` a až hotový soubor nahradí starý.
 
-#### `Pattern` (`sirens/song.py:44`)
+**7. Proč jsou takty v JSON jako text?** JSON nedovoluje jiné klíče než text.
 
-Pattern je krátký kus hudby, 1, 2 nebo 4 takty dlouhý, se seznamem not. Má `bars` (počet taktů), `grid` (kolik kroků má jeden takt: 16, nebo 48 u jemné mřížky) a `notes`.
-
-- `steps()` = `bars * grid`, kolik políček má celý pattern (u 1 taktu 16, nebo 48 u Fine).
-- `ticks_per_step()` = `TICKS_PER_BAR // grid`, tedy `48 // 16` = 3, u jemné mřížky `48 // 48` = 1. `//` je **celočíselné dělení** (bez desetinné části).
-- `note_at(step, pitch)` najde notu, která na daném políčku zní (začíná tam, nebo tam ještě trvá). Používá to editor patternu, když klikneš do mřížky.
-
-**Jemná mřížka (Fine)** se hodí na linky hrané "od ruky", které do šestnáctin nesednou. Krok je tam jen jeden tik, takže nota může začít kdekoli. Přepíná se v záložce Song volbou **Grid** (`SongPage._set_grid`). Ta noty přepočítá, aby pořád zněly stejně: z 16 na 48 všechno krát 3 (přesně), z 48 na 16 děleno 3 a zaokrouhleno (noty mezi šestnáctinami se posunou na nejbližší). Kdyby dvě noty skončily na stejném kroku a stejné výšce, `notes.setdefault` nechá jen tu první. Starý soubory s triolama (grid 12 nebo 24) se při načtení přepočítají na šestnáctiny (`session._restore_track`).
-
-#### `Track` (`sirens/song.py:65`)
-
-Stopa = jeden nástroj a jeho noty. V `__init__`:
-
-- `Instrument(channel)` vytvoří nástroj na daném MIDI kanálu (každá stopa má svůj, 1..8, aby přehrávač mohl poslat notu právě jí).
-- `{name: Pattern() for name in PATTERN_NAMES}`: osm prázdných patternů A až H (`PATTERN_NAMES` je řetězec `"ABCDEFGH"` a `for` přes řetězec prochází znaky).
-- `current = "A"`: který pattern se edituje.
-- `arrangement`: časová osa, slovník **číslo taktu -> jméno patternu**. Prázdný takt (klíč chybí) = stopa mlčí.
-- `muted`: ztlumená stopa.
-- `view_low = 48`: jen kam je odrolovaný editor patternu (nejnižší viditelná nota). Nic nehraje, je to pohled.
-
-`pattern_at_bar(bar)` (`sirens/song.py:75`) odpoví na otázku "co tahle stopa hraje v taktu `bar`, a kolikátý takt toho patternu to je?":
-
-```python
-name = self.arrangement.get(bar)
-if name is None:
-    return None
-start = bar
-while self.arrangement.get(start - 1) == name:
-    start -= 1
-pattern = self.patterns[name]
-return pattern, (bar - start) % pattern.bars
-```
-
-- `dict.get(klíč)` vrátí hodnotu, nebo `None`, když klíč neexistuje (na rozdíl od `dict[klíč]`, které by spadlo s chybou).
-- Smyčka `while` couvá doleva, dokud je v předchozím taktu stejný pattern. Tím najde `start`, kde tenhle souvislý kus začal.
-- `(bar - start) % pattern.bars`: `%` je **zbytek po dělení**. Když je 2taktový pattern A položený na taktech 4, 5, 6, 7, pak takt 6 je `(6 - 4) % 2 = 0`, tedy znovu 1. takt patternu. Pattern se tak opakuje dokola, dokud na časové ose pokračuje.
-
-#### `Song` (`sirens/song.py:92`)
-
-- `tempo = 110`, `bars = 32` (délka časové osy), `tracks = []`.
-- `add_track()`:
-
-  ```python
-  used = {track.instrument.channel for track in self.tracks}
-  free = [ch for ch in range(1, MAX_TRACKS + 1) if ch not in used]
-  ```
-
-  První řádek je **set comprehension** (množina obsazených kanálů), druhý **list comprehension** (seznam volných kanálů 1..8). `range(1, 9)` dá čísla 1 až 8 (konec se nepočítá). Nová stopa dostane první volný kanál. Když žádný není, vrátí `None` a UI ukáže hlášku. Jméno se skládá **f-stringem** `f"Track {len(self.tracks) + 1}"`: do `{}` se dosadí hodnota výrazu.
-- `remove_track()` nejdřív vyprázdní rack nástroje (tím nástroj ztichne) a pak stopu vyhodí ze seznamu.
-- `last_bar()` (`sirens/song.py:112`) vrátí, kolik taktů je potřeba přehrát do konce posledního použitého taktu. Takty za délkou písně (`bar < self.bars`) se nepočítají: když píseň zkrátíš, data za koncem zůstanou, jen nehrají, a po prodloužení se vrátí. `+ 1` je tam proto, že takty se číslují od 0: když je poslední použitý takt 7, píseň má 8 taktů.
-- `outputs()` vrátí zvukové výstupy všech nástrojů. Engine je sečte do jednoho mixu.
-
-### `sirens/audio/player.py`: přehrávač
-
-Přehrávač je **hodinový strojek**. 48krát za takt "tikne" a při každém tiku se podívá, které noty mají právě začít nebo skončit, a pošle je nástrojům.
-
-#### Proč vlastní vlákno
-
-**Vlákno (thread)** je kus programu, který běží souběžně se zbytkem. Normálně program dělá jednu věc po druhé; s vláknem může okno překreslovat a zároveň jinde tikají hodiny.
-
-Proč ne časovač okna (`wx.Timer`, který okno používá 30x za sekundu na překreslení)? Ten se spouští z hlavní smyčky okna, a když překreslování chvíli trvá, časovač se zpozdí. Hudba by "plavala". Vlastní vlákno jen spí a probouzí se v přesně spočítaných časech.
-
-Proč ne `pyo.Metro` (metronom přímo v pyo, ten by byl nejpřesnější)? Protože jeho zpětné volání běží ve zvukovém vlákně pyo a noty poslané odtamtud pyo zahodí.
-
-#### Stav přehrávače (`sirens/audio/player.py:25`, `__init__`)
-
-- `mode`: `"Loop"` (každá stopa dokola hraje svůj právě editovaný pattern, na zkoušení) nebo `"Song"` (hraje se časová osa).
-- `playing`: běží hodiny?
-- `start_bar`: odkud hrát v režimu Song (klikneš do hlavičky časové osy).
-- `tick`: tik, který se zahraje **příště**. `position`: tik, který **právě** hraje (podle něj UI kreslí ukazatel).
-- `pending`: seznam not, které hrají a čekají na vypnutí. Každá položka je `[zbývá_tiků, kanál, výška]`.
-
-#### Délka tiku (`sirens/audio/player.py:36`)
-
-```python
-return 60 / self.song.tempo * BEATS_PER_BAR / TICKS_PER_BAR
-```
-
-60 / tempo = délka doby v sekundách. Krát 4 = délka taktu. Děleno 48 = délka tiku. Při tempu 120: 0,5 s × 4 / 48 ≈ 0,042 s, tedy asi 42 ms. Tempo se čte při každém tiku znovu, takže `set_tempo` jen přepíše `song.tempo` a hodiny se přizpůsobí samy.
-
-#### `play` a `stop` (`sirens/audio/player.py:46`, `:57`)
-
-```python
-self.thread = threading.Thread(target=self._run, daemon=True)
-self.thread.start()
-```
-
-`threading.Thread(target=funkce)` připraví vlákno, které spustí danou funkci; `start()` ho rozjede. `daemon=True` znamená, že takové vlákno nebrání ukončení programu (když se zavře okno, nečeká se na něj).
-
-`play()` začne od 0 (Loop) nebo od `start_bar * 48` (Song). Když už hraje, nedělá nic (`if self.playing: return`), takže nikdy neběží dvoje hodiny naráz.
-
-`stop()` nastaví `playing = False` (smyčka v `_run` to uvidí a skončí), pak `thread.join()`. **`join()`** = "počkej, až to vlákno doběhne". Teprve potom vypne všechny noty v `pending` (pošle velocity 0), jinak by zůstaly viset a zněly donekonečna.
-
-`toggle()` je zkratka: když hraje, zastav, jinak spusť.
-
-#### Hodiny: `_run` (`sirens/audio/player.py:76`)
-
-```python
-next_time = time.perf_counter()
-while self.playing:
-    try:
-        self._on_tick()
-    except Exception:
-        traceback.print_exc()
-    next_time += self._tick_time()
-    delay = next_time - time.perf_counter()
-    if delay > 0:
-        time.sleep(delay)
-```
-
-- `time.perf_counter()` jsou nejpřesnější hodiny, které Python má, vhodné na měření krátkých úseků.
-- **Klíčový trik**: čas dalšího tiku se počítá jako "minulý plánovaný čas + délka tiku", ne "teď + délka tiku". Kdyby se počítalo od "teď", každé malé zpoždění (třeba 1 ms, než se `_on_tick` provede) by se přičetlo k dalšímu a za minutu by hudba ujela. Takhle se zpoždění nesčítají: když jeden tik přijde o 1 ms později, další spánek je o 1 ms kratší.
-- `if delay > 0`: když jsme pozadu, nespí se vůbec a tik se dotáhne hned.
-- **`try / except`**: když v `_on_tick` nastane chyba, program nespadne; `except` ji chytí, `traceback.print_exc()` ji vypíše do terminálu a hodiny jedou dál.
-
-#### Jeden tik: `_on_tick` (`sirens/audio/player.py:93`)
-
-Má tři kroky.
-
-**1) Vypnout doznělé noty** (`:96`). Každé položce v `pending` ubere jeden tik. Když dojde na 0, pošle note-off (`send_note(kanál, výška, 0)`), jinak ji nechá v seznamu `still`. Vypínání je schválně **před** zapínáním: když po notě hned navazuje stejně vysoká nota, nejdřív se stará vypne a pak nová zapne, a nová tak nezanikne.
-
-**2) Kde jsme** (`:105`):
-
-```python
-if self.mode == "Loop":
-    self.tick %= self.loop_ticks()
-elif self.tick >= self.song.last_bar() * TICKS_PER_BAR:
-    self.tick = self.start_bar * TICKS_PER_BAR if self.start_bar < self.song.last_bar() else 0
-bar, tick_in_bar = divmod(self.tick, TICKS_PER_BAR)
-```
-
-- V Loop se tik "zabalí" zbytkem po dělení délkou smyčky (`loop_ticks()` = nejdelší z právě editovaných patternů). Takže po posledním tiku smyčky přijde zase 0.
-- V Song: když jsme za koncem písně, skočíme zpátky na `start_bar` (pokud ještě leží v písni, jinak na 0).
-- **`divmod(a, b)`** vrátí najednou celočíselný podíl a zbytek. Tik 100 → `divmod(100, 48) = (2, 4)`: takt 2, tik 4 v tom taktu.
-- Zápis `x if podmínka else y` je **podmíněný výraz**: hodnota x, když podmínka platí, jinak y.
-
-**3) Zahrát noty** (`:114`): pro každou stopu se spočítá `tick_in_pattern`, tedy kolikátý tik od začátku patternu teď je.
-
-- Loop: `self.tick % (pattern.bars * 48)`. Kratší pattern se ve smyčce opakuje (1taktový se ve 4taktové smyčce zahraje čtyřikrát).
-- Song: `pattern_at_bar(bar)` řekne, co stopa v tomhle taktu hraje; když nic, `continue` přeskočí na další stopu. `tick_in_pattern = bar_in_pattern * 48 + tick_in_bar`.
-- Ztlumená stopa (`muted`) noty nehraje.
-
-Nakonec `position = tick` (pro UI) a `tick += 1`.
-
-#### `_play_notes` (`sirens/audio/player.py:132`)
-
-```python
-per_step = pattern.ticks_per_step()
-step, rest = divmod(tick_in_pattern, per_step)
-if rest:
-    return
-...
-for note in list(pattern.notes):
-    if note.step == step:
-        self.engine.send_note(channel, note.pitch, note.velocity)
-        self.pending.append([note.length * per_step, channel, note.pitch])
-```
-
-- Tik, který nepadne přesně na začátek kroku (zbytek `rest` není 0), nic nespouští. U šestnáctinové mřížky se noty spouští jen na tikách 0, 3, 6, 9... (protože krok = 3 tiky); u jemné mřížky na každém tiku (krok = 1 tik, `rest` je pořád 0).
-- `list(pattern.notes)` udělá kopii seznamu. Proč? Uživatel může zrovna v okně kreslit noty (jiné vlákno mění seznam) a procházet seznam, který se pod rukama mění, je nebezpečné.
-- `send_note` pošle notu nástroji jako **MIDI zprávu** (stejnou, jako by přišla z MIDI klávesnice). Nástroj v pyo (`Notein`) ji přijme na svém kanálu.
-- Do `pending` se zapíše, za kolik tiků notu vypnout: délka v krocích × tiků na krok.
-
-### `sirens/session.py`: ukládání, načítání, autosave, kopírování
-
-#### Co je JSON
-
-**JSON** je textový formát na data. Vypadá skoro jako slovníky a seznamy v Pythonu: `{"tempo": 110, "tracks": [...]}`. Modul `json` umí `json.dumps(data)` (Python → text) a `json.loads(text)` (text → Python). Omezení: **klíče slovníku musí být text**. Proto se takty v aranžmá ukládají jako `"3"` místo `3` a při načtení se zase převádí `int(bar)`.
-
-#### Uložení: `capture` (`sirens/session.py:58`)
-
-`capture(song, painter)` posbírá celý stav aplikace do jednoho slovníku: tempo, délka, stopy a vrstvy obrazu. Ukládá se jen to, co uživatel vytvořil, ne pyo objekty (ty se při načtení postaví znovu).
-
-Stopu převádí `_track` (`:43`), zvuk stopy `sound_of` (`:30`):
-
-```python
-return {
-    "name": track.name,
-    ...
-    **sound_of(track),
-    "patterns": {name: {"bars": pattern.bars, "grid": pattern.grid,
-                        "notes": [[n.step, n.pitch, n.length, n.velocity] for n in pattern.notes]}
-                 for name, pattern in track.patterns.items()},
-    "arrangement": {str(bar): name for bar, name in track.arrangement.items()},
-}
-```
-
-- **`**slovník`** uvnitř `{...}` "vysype" všechny dvojice z jiného slovníku do tohohle. `sound_of` vrací `{"instrument": ..., "blocks": [...]}` a ty dva klíče se tak stanou součástí slovníku stopy.
-- `.items()` dává dvojice (klíč, hodnota) ze slovníku.
-- Nota se ukládá jako seznam čtyř čísel `[krok, výška, délka, síla]`, je to kratší než slovník.
-- `dict(instrument.settings)` dělá **kopii**. Bez ní by se do výsledku dostal odkaz na živé nastavení a pozdější změna slideru by změnila i "uložený" stav.
-- `block.extra()` je místo pro data mimo slidery (např. cesta k načtenému zvukovému souboru).
-
-#### Načtení: `restore` (`sirens/session.py:136`)
-
-Postaví aplikaci podle slovníku:
-
-1. Smaže všechny stopy. `for track in list(song.tracks)`: prochází **kopii** seznamu, protože z originálu během cyklu maže (mazat ze seznamu, přes který zrovna jdeš, přeskakuje prvky).
-2. Nastaví tempo a délku. `min(MAX_BARS, max(MIN_BARS, ...))` je ořez do rozsahu 4..512.
-3. Pro každou uloženou stopu vytvoří novou (`add_track`) a naplní ji (`_restore_track`). Když se nic nenačte, přidá aspoň jednu prázdnou stopu.
-4. Vyprázdní obraz a přidá vrstvy podle jména (`LAYERS_BY_NAME`).
-
-Odolnost proti starým nebo poškozeným souborům:
-
-- Všude se používá `data.get(klíč, výchozí)`. Když klíč v souboru chybí, nespadne to a vezme se výchozí hodnota.
-- `_set_values` (`:71`) nastaví jen slidery, které objekt opravdu má. Neznámé (ze starší verze) přeskočí.
-- Blok nebo vrstva s neznámým jménem se vynechá (`if block_class is None: continue`).
-- `_list` (`:130`) vezme ze souboru jen položky, které jsou slovníky; cokoli jiného bere jako prázdný seznam.
-- Soubor ukládá `"grid"` (16 nebo 48) u každého patternu. Starší soubory ho někdy neměly (platí 16) a noty někdy měly jen 3 čísla. Noty bez čtvrtého čísla dostanou výchozí `velocity` 100 (`Note(0, 60, 4)`). Když měl soubor trioly (`grid` 12 nebo 24), `new_grid = grid if grid in GRIDS else STEPS_PER_BAR` je převede na šestnáctiny a kroky se přepočítají (`_restore_track`, `:95`), aby stará píseň nehrála jinak. `*n[3:]` v tom přepočtu znamená "zbytek seznamu od čtvrtého prvku", takže síla noty zůstane, i když tam je.
-
-`BLOCKS_BY_NAME` (`:24`) je slovník jméno → třída, např. `{"Filter": FilterBlock, ...}`. Díky němu se z textu v souboru dá zase vyrobit správný blok.
-
-`apply_sound` (`:78`) nastaví stopě zvuk ze slovníku: vyprázdní rack, nastaví obálku, přidá bloky a na konci zavolá `rack.changed()`, aby se bloky znovu propojily (některé mohly být uložené vypnuté a `add` je propojil ještě jako zapnuté).
-
-`duplicate` (`:116`) je hezký trik: stopu převede na slovník (`_track`), změní jméno, vymaže aranžmá a nahraje to do nové stopy (`_restore_track`). Kopie tedy zadarmo. Aranžmá je prázdné schválně: kdyby kopie hrála ve stejných taktech, jen by zdvojnásobila hlasitost.
-
-#### Bezpečný zápis: `write` (`sirens/session.py:159`)
-
-```python
-path.parent.mkdir(parents=True, exist_ok=True)
-temp = path.with_suffix(".tmp")
-temp.write_text(json.dumps(data, indent=1), encoding="utf-8")
-os.replace(temp, path)
-```
-
-- **`Path`** (z modulu `pathlib`) je objekt pro cestu k souboru. Cesty se skládají operátorem `/`: `Path.home() / ".sirens" / "autosave.json"` je `~/.sirens/autosave.json` v domovské složce. `path.parent` je složka, `path.name` jméno souboru.
-- `mkdir(parents=True, exist_ok=True)` vytvoří složku (i nadřazené), a nevadí, když už existuje.
-- Nejdřív se zapisuje do **dočasného souboru** `.tmp`, a teprve celý hotový se `os.replace` přejmenuje na cílové jméno. Přejmenování je jeden krok (atomická operace): buď proběhne celé, nebo vůbec. Kdyby program spadl uprostřed zápisu, poškodí se jen `.tmp` a starý soubor zůstane celý.
-- `indent=1` dělá odsazený, čitelný JSON. `encoding="utf-8"` kvůli diakritice.
-
-`read` (`:171`) přečte text a `json.loads` z něj udělá slovník.
-
-#### Preset zvuku
-
-**Preset** je zvuk jedné stopy uložený do vlastního souboru. Je to přesně ten slovník, který vrací `session.sound_of(track)` (`"instrument"` s obálkou a `"blocks"` s bloky), uložený přes `session.write` jako JSON. Noty a časová osa v něm nejsou, takže se dá nahrát do jakékoli stopy. Soubory leží v `assets/presets` (podsložky `drums`, `bass`, `synth`).
-
-Tlačítka jsou v záložce Sound (`sirens/ui/sound_page.py`, `_save_preset` a `_load_preset`). Load použije `session.apply_sound`, tedy stejnou funkci jako Paste sound a jako načtení celé písně. Soubor bez klíče `"blocks"` odmítne (celá píseň ze Save v hlavičce ho nemá), takže se omylem nenahraje špatný soubor. Formát se od celé písně liší tím, že nemá `tempo`, `tracks` ani `visual`.
-
-#### Autosave
-
-Řídí ho hlavní okno (`sirens/ui/main_frame.py`): každé 2 sekundy zavolá `capture`, převede na text a **jen když se text liší** od posledního uloženého, zapíše ho `session.write(session.AUTOSAVE, ...)`. Při spuštění autosave načte. Když je soubor poškozený, začne s prázdnou písní. Při zavření okna se uloží ještě jednou.
-
-## Na co se tě můžou zeptat
-
-**1. Proč je na takt zrovna 48 tiků?**
-Protože krok patternu je šestnáctina a na takt jich je 16. 48 je dělitelné 16 (vyjde 3 tiky na krok) a zároveň dává rozumně jemné rozlišení pro ukazatel přehrávání. Dřív tu byly i trioly, proto bylo 48 nejmenší číslo dělitelné 16, 12 i 24; trioly jsme ale zahodili a 48 zůstalo.
-
-**2. Jak se spočítá délka tiku a jak se tempo projeví za běhu?**
-`60 / tempo` je délka doby, krát 4 doby na takt, děleno 48 tiků. Hodiny si délku tiku počítají při každém tiku znovu, takže změna tempa se projeví hned u dalšího tiku.
-
-**3. Proč přehrávač běží ve vlastním vlákně a ne na časovači okna nebo na pyo Metro?**
-Časovač okna kolísá podle toho, jak dlouho trvá překreslení, takže by rytmus nebyl pravidelný. Pyo Metro by bylo přesné, ale noty poslané z jeho zpětného volání (ve zvukovém vlákně pyo) pyo zahodí. Vlastní vlákno jen spí do přesně spočítaného času.
-
-**4. Jak to, že rytmus "neujíždí"?**
-Čas dalšího tiku se počítá od minulého plánovaného času (`next_time += délka tiku`), ne od aktuálního času. Drobná zpoždění se tedy nesčítají; když jeden tik přijde pozdě, další spánek je kratší.
-
-**5. Jak přehrávač pozná, kdy notu vypnout?**
-Při zapnutí si ji zapíše do `pending` s počtem tiků do konce (délka v krocích × tiky na krok). Každý tik se u všech čekajících not ubere jeden; když dojde na nulu, pošle se nota s velocity 0 (puštění klávesy). Při Stop se vypnou všechny čekající.
-
-**6. Co je jemná mřížka (Fine) a co se stane s notami, když ji přepnu?**
-Normálně má takt 16 kroků po 3 tiky. U Fine má 48 kroků po 1 tiku, takže nota může začít na kterémkoli tiku. Při přepnutí 16 → 48 se kroky násobí třemi (přesně), při 48 → 16 se dělí třemi a zaokrouhlí, takže noty mezi šestnáctinami se posunou. Když dvě skončí na stejném kroku a výšce, zůstane první (`setdefault`).
-
-**7. Co se stane, když program spadne při ukládání?**
-Nic zlého: zapisuje se do dočasného `.tmp` souboru a až hotový se jedním krokem přejmenuje (`os.replace`) na cílový. Starý soubor zůstane celý. Navíc autosave každé 2 s ukládá do `~/.sirens/autosave.json` a při startu se načte.
-
-**8. Proč se takty v JSON ukládají jako text "3"?**
-Protože JSON dovoluje jako klíče slovníku jen text. Při načtení se převádí zpátky přes `int(bar)`.
-
-## Kde se to napojuje
-
-Kdo volá do souborů z téhle kapitoly:
-
-- **`sirens/ui/main_frame.py`** (hlavní okno) je hlavní uživatel:
-  - vytváří `Song()`, první stopu (`add_track`) a `Player(engine, song)`,
-  - Play / Stop / mezerník volá `player.toggle()`,
-  - `_capture` → `session.capture`, `_apply` → `session.restore` (při Open a načtení autosave),
-  - Save / Open → `session.write` / `session.read`, autosave → `session.AUTOSAVE` každé 2 s v `_on_tick`,
-  - při zavření okna `player.close()`.
-- **`sirens/ui/song_page.py`** (záložka Song): režim Loop/Song (`player.mode`), tempo `player.set_tempo`, `Song.add_track` / `remove_track`, `session.duplicate`, konstanty `MAX_TRACKS`, `MIN_BARS`, `MAX_BARS`, `PATTERN_NAMES`.
-- **`sirens/ui/pattern_view.py`** (editor patternu): `Pattern.note_at`, `Note`, `track.view_low`, ukazatel přehrávání z `player.position`.
-- **`sirens/ui/timeline_view.py`** (časová osa): zapisuje `track.arrangement`, nastavuje `player.start_bar`, kreslí ukazatel z `player.position / TICKS_PER_BAR`.
-- **`sirens/ui/sound_page.py`** (záložka Sound): kopírování zvuku stopy přes `session.sound_of` a `session.apply_sound` a presety (Save / Load do souboru stejným slovníkem).
-- **Dědí z `Adjustable`**: `Instrument` (`sirens/audio/instrument.py`), `Block` (`sirens/audio/blocks.py`), `Layer` (`sirens/visual/layers.py`). `Param` a `Choice` používají všechny tyhle soubory pro své slidery.
-- **Dědí ze `Stack`**: `Rack` (`sirens/audio/rack.py`) a `Painter` (`sirens/visual/painter.py`).
-- **Přehrávač volá ven**: `engine.send_note` (`sirens/audio/engine.py`), který notu pošle do pyo jako MIDI zprávu.
+**8. Jak funguje Duplicate?** Uloží stopu do slovníku a načte ji do nové stopy.
