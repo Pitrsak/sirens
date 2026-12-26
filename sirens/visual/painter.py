@@ -1,42 +1,37 @@
-"""Obraz složený z vrstev (viz layers.py), který reaguje na hudbu.
-
-Každý snímek:
- 1. Features spočítá, co je ve zvuku (basy, úder, spektrum, ...),
- 2. začne se od minulého snímku (když je v seznamu Feedback), jinak od černé,
- 3. vrstvy se provedou shora dolů; výsledek si pamatujeme pro příští snímek,
- 4. navrch se přičte záře (Glow), ta se do paměti nedává,
- 5. ořez na 0..1 a převod na 8 bitů (0..255) pro zobrazení.
-"""
+"""skládá výsledný obraz z vrstev, shora dolů podle seznamu"""
 
 import numpy as np
 
 from sirens.stack import Stack
-from sirens.visual.features import Features
-from sirens.visual.layers import HEIGHT, WIDTH, FeedbackLayer
+from sirens.visual.features import SoundFeatures
+from sirens.visual.layers import HEIGHT, WIDTH, FeedbackLayer, GlowLayer
+
+
+def black_picture():
+    return np.zeros((HEIGHT, WIDTH, 3), dtype=np.float32)
 
 
 class Painter(Stack):
     def __init__(self):
         super().__init__()
-        self.canvas = np.zeros((HEIGHT, WIDTH, 3), dtype=np.float32)
-        self.features = Features()
+        self.sound = SoundFeatures()
+        self.last_picture = black_picture()
 
-    @property
-    def layers(self):
-        return self.items
+    def render(self, analyzer, seconds_passed):
+        self.sound.update(analyzer, seconds_passed)
+        layers = [layer for layer in self.items if layer.enabled]
+        has_feedback = any(isinstance(layer, FeedbackLayer) for layer in layers)
 
-    def render(self, analyzer, dt: float) -> np.ndarray:
-        """Spočítá další snímek a vrátí ho jako 8bitové RGB pole."""
-        self.features.update(analyzer, dt)
-        layers = [layer for layer in self.layers if layer.enabled]
-        keep = any(isinstance(layer, FeedbackLayer) for layer in layers)
-        canvas = self.canvas if keep else np.zeros_like(self.canvas)
-        halos = []
+        # na minulý snímek se navazuje jen s Feedbackem, jinak se začíná od černé
+        picture = self.last_picture if has_feedback else black_picture()
+        glow = black_picture()
         for layer in layers:
-            if layer.POST:
-                halos.append(layer.halo(canvas, self.features))
+            if isinstance(layer, GlowLayer):
+                glow += layer.halo(picture, self.sound)
             else:
-                canvas = layer.apply(canvas, self.features)
-        self.canvas = np.clip(canvas, 0, 1).astype(np.float32)
-        shown = self.canvas + sum(halos) if halos else self.canvas
-        return (np.clip(shown, 0, 1) * 255).astype(np.uint8)
+                picture = layer.apply(picture, self.sound)
+
+        # záře se přičte jen k tomu, co se ukáže, ve schovaném snímku by se
+        # sčítala každý snímek, až by všechno zbělalo
+        self.last_picture = np.clip(picture, 0, 1)
+        return (np.clip(self.last_picture + glow, 0, 1) * 255).astype(np.uint8)

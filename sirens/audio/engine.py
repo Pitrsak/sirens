@@ -1,78 +1,48 @@
-"""Zvukový engine: pyo server a pevný výstupní řetězec.
+"""pyo server a výstup do reproduktorů"""
 
-    nástroje všech stop (součet) -> [zásuvka] -> hlasitost -> ořez -1..1 -> obě repro
-                                               \\-> analýza (osciloskop, spektrum, obraz, světlo)
-
-Co hraje, se dá kdykoli vyměnit (po přidání nebo smazání stopy), zbytek
-řetězce zůstává. Výměna proběhne s krátkým prolnutím, aby to necvaklo.
-Noty dostávají nástroje jako MIDI zprávy (send_note).
-Výstup se dá nahrát do WAV (start_recording / stop_recording, viz export.py).
-"""
-
-from pyo import Clip, InputFader, Mix, Pan, Server, Sig, SigTo
+from pyo import Clip, Pan, Server
 
 from sirens.audio.analyzer import Analyzer
+from sirens.audio.signals import Crossfader, multiply, smooth
 
-FADE_TIME = 0.05   # prolnutí při výměně signálu (s)
+SAMPLE_RATE = 44100
+BUFFER_SIZE = 512  # menší = menší zpoždění, víc práce pro procesor
+ALL_MIDI_DEVICES = 99  # pyo: poslouchat všechny MIDI vstupy
+MIDI_NOTE_ON = 0x90  # první bajt MIDI zprávy pro kanál 1
+MIDI_NOTE_OFF = 0x80
 
 
 class AudioEngine:
-    def __init__(self, sample_rate: int = 44100, buffer_size: int = 512, microphone: bool = False):
-        # duplex=0: jen výstup, bez mikrofonu (méně problémů se zařízeními).
-        # Pro Input() (mikrofon) je potřeba microphone=True.
-        self.server = Server(sr=sample_rate, nchnls=2, buffersize=buffer_size, duplex=int(microphone))
-        # 99 = poslouchat všechna MIDI vstupní zařízení (připojenou MIDI klávesnici)
-        self.server.setMidiInputDevice(99)
+    def __init__(self):
+        # duplex=0 bez mikrofonu
+        self.server = Server(sr=SAMPLE_RATE, nchnls=2, buffersize=BUFFER_SIZE, duplex=0)
+        self.server.setMidiInputDevice(ALL_MIDI_DEVICES)
         self.server.boot()
         self.server.start()
 
-        # pyo objekty lze vytvářet až po boot() serveru.
-        self.silence = Sig(0)
-        self.source = InputFader(self.silence)   # "zásuvka" pro součet nástrojů
-        self.current = None                      # právě hrající signál (držíme odkaz, jinak by zanikl)
-        self.retired = []                        # předchozí signály, doznívají při prolnutí
+        # pyo objekty jdou vytvářet až po boot()
+        self.mixer = Crossfader()
+        self.volume = smooth(0.5)
+        clipped = Clip(multiply(self.mixer.output, self.volume), min=-1, max=1)
+        self.speakers = Pan(clipped, outs=2, pan=0.5).out()
+        # před hlasitostí, ať je vlna vidět i potichu
+        self.analyzer = Analyzer(self.mixer.output, SAMPLE_RATE)
 
-        self.volume = SigTo(0.5, time=0.05, init=0.5)
-        # Ořez na -1..1 je pojistka: hodně hlasitých nástrojů najednou nepřebudí repro.
-        self.safe = Clip(self.source * self.volume, min=-1, max=1)
-        # Mono signál dáme doprostřed mezi levý a pravý reproduktor.
-        self.output = Pan(self.safe, outs=2, pan=0.5).out()
+    def play(self, sounds):
+        self.mixer.play(sounds)
 
-        # Analyzujeme signál před hlasitostí, aby byl tvar vlny vidět i při tichém poslechu.
-        self.analyzer = Analyzer(self.source, sample_rate)
+    def set_volume(self, volume):
+        self.volume.value = volume
 
-    def play(self, signal):
-        """Připojí nový signál na výstup. None = ticho.
+    def note_on(self, channel, pitch, velocity=100):
+        # nota jde do pyo jako z MIDI klaviatury, nástroj tak má pro obojí jednu cestu
+        self.server.addMidiEvent(MIDI_NOTE_ON + channel - 1, pitch, velocity)
 
-        Mix(..., voices=1) sečte vše do jednoho kanálu, takže se sem dá poslat
-        jeden objekt i seznam objektů (výstupy nástrojů všech stop).
-        """
-        # starý signál necháme chvíli žít, zásuvka z něj ještě prolíná (viz Instrument.play)
-        self.retired = (self.retired + [self.current])[-4:]
-        self.current = Mix(signal, voices=1) if signal is not None else self.silence
-        self.source.setInput(self.current, fadetime=FADE_TIME)
+    def note_off(self, channel, pitch):
+        self.server.addMidiEvent(MIDI_NOTE_OFF + channel - 1, pitch, 0)
 
-    def send_note(self, channel: int, note: int, velocity: int):
-        """Pošle notu nástrojům jako MIDI zprávu (jako by přišla z MIDI klávesnice).
-
-        Status bajt: 0x90 = nota zapnuta, 0x80 = vypnuta; v nižších 4 bitech kanál (0 = kanál 1).
-        velocity 0..127, 0 znamená puštění klávesy.
-        """
-        status = (0x90 if velocity > 0 else 0x80) + channel - 1
-        self.server.addMidiEvent(status, note, velocity)
-
-    def set_volume(self, value: float):
-        self.volume.value = value
-
-    def start_recording(self, path: str):
-        """Začne nahrávat výstup serveru (přesně to, co jde do repro) do WAV.
-        fileformat=0 je WAV, sampletype=1 je 24 bitů na vzorek."""
-        self.server.recordOptions(filename=path, fileformat=0, sampletype=1)
-        self.server.recstart()
-
-    def stop_recording(self):
-        """Ukončí nahrávání a dopíše soubor."""
-        self.server.recstop()
+    def forget_old_sounds(self):
+        self.mixer.forget_old_sounds()
 
     def close(self):
         self.server.stop()

@@ -1,49 +1,51 @@
-"""Co obraz ví o zvuku v jednom snímku (počítá se jednou, používají všechny vrstvy).
-
-    level      celková hlasitost 0..1
-    bass, mid, high   síla basů, středů a výšek 0..1
-    beat       1 ve chvíli úderu (prudký nárůst basů), pak rychle klesá k 0
-    wave       posledních 512 vzorků zvuku (tvar vlny)
-    spectrum   síla spektra 0..1 na SPECTRUM_POINTS frekvencích (40 Hz - 12 kHz, logaritmicky)
-    time       čas od spuštění v sekundách
-"""
+"""hodnoty ze zvuku pro obraz, jednou za snímek"""
 
 import numpy as np
 
+from sirens.audio.analyzer import BASS, HIGH, MID, db_to_strength
+
 SPECTRUM_POINTS = 96
-BEAT_RISE = 1.25        # úder = basy aspoň o 25 % nad svým průměrem
-BEAT_GAP = 0.18         # nejkratší čas mezi dvěma údery (s)
-BEAT_FALL = 0.85        # o kolik beat klesne za snímek
+# basa zní v nízkém pásmu pořád, kopák ale začíná výš a sjede dolů, takže jeho
+# začátek je dobře vidět tady
+KICK_ATTACK = (100, 300)  # Hz
+BEAT_JUMP = 0.08  # jak velký skok je úder, menší = citlivější, ale chytá i šum
+MIN_BEAT_GAP = 0.18  # s, jinak jeden úder blikne víckrát
+BEAT_FADE = 0.85  # kolik z beat zůstane do dalšího snímku
 
 
-class Features:
+class SoundFeatures:
+    """level, bass, mid, high, beat a spectrum jsou v rozsahu 0..1"""
     def __init__(self):
-        self.level = self.bass = self.mid = self.high = self.beat = 0.0
-        self.wave = np.zeros(512, dtype=np.float32)
-        self.spectrum = np.zeros(SPECTRUM_POINTS, dtype=np.float32)
-        self.time = 0.0
-        self.bass_average = 0.0
-        self.last_beat = -1.0
+        self.time = 0
+        self.level = 0
+        self.bass = 0
+        self.mid = 0
+        self.high = 0
+        self.beat = 0
+        self.spectrum = np.zeros(SPECTRUM_POINTS)
+        # logaritmicky, každá oktáva má stejně bodů
         self.freqs = np.geomspace(40, 12000, SPECTRUM_POINTS)
+        self.last_kick = 0
+        self.last_beat_time = -1  # -1 dovolí úder hned po startu
 
-    def update(self, analyzer, dt: float):
-        self.time += dt
-        self.bass, self.mid, self.high = analyzer.bands()
-        self.level = min(1.0, max(0.0, (analyzer.peak_level_db() + 60) / 60))
-        self.wave = analyzer.scope()
-        bins = np.minimum(np.searchsorted(analyzer.freqs, self.freqs), len(analyzer.freqs) - 1)
-        self.spectrum = np.clip((analyzer.spectrum[bins] + 60) / 60, 0, 1)
-        self._detect_beat()
+    def update(self, analyzer, seconds_passed):
+        self.time += seconds_passed
+        self.level = float(db_to_strength(analyzer.peak_level_db()))
+        self.bass = analyzer.band(*BASS)
+        self.mid = analyzer.band(*MID)
+        self.high = analyzer.band(*HIGH)
+        # pro každou frekvenci první koš analyzátoru na ní nebo nad ní
+        bins = np.searchsorted(analyzer.freqs, self.freqs)
+        self.spectrum = db_to_strength(analyzer.spectrum[bins])
+        self.detect_beat(analyzer.band(*KICK_ATTACK))
 
-    def _detect_beat(self):
-        """Vlastní detekce úderu: basy prudce vyskočí nad svůj klouzavý průměr.
-
-        Průměr = 90 % starého průměru + 10 % nové hodnoty (pomalu sleduje basy).
-        """
-        rising = self.bass > self.bass_average * BEAT_RISE + 0.05
-        if rising and self.time - self.last_beat > BEAT_GAP:
-            self.beat = 1.0
-            self.last_beat = self.time
+    def detect_beat(self, kick):
+        """úder je náhlý skok oproti minulému snímku, ne jen hlasitý zvuk"""
+        jumped = kick - self.last_kick > BEAT_JUMP
+        waited_enough = self.time - self.last_beat_time > MIN_BEAT_GAP
+        if jumped and waited_enough:
+            self.beat = 1
+            self.last_beat_time = self.time
         else:
-            self.beat *= BEAT_FALL
-        self.bass_average = 0.9 * self.bass_average + 0.1 * self.bass
+            self.beat *= BEAT_FADE
+        self.last_kick = kick

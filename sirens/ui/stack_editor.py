@@ -1,75 +1,68 @@
-"""Úprava seznamu bloků nebo vrstev v pravém panelu (stejně pro zvuk i obraz).
-
-Pro každý prvek skupina: nadpis s tlačítky Off / Up / Down / Remove (a případně
-Load u Sampleru), pod ním jeho slidery. Off prvek vypne (zůstane i s nastavením),
-On ho zase zapne. Na konci tlačítko pro přidání
-s menu všech druhů (nahoře zdroje / tvary, pod čarou efekty).
-"""
+"""úpravy seznamu bloků nebo vrstev v pravém panelu"""
 
 import wx
 
+from sirens.audio.sources import SamplerBlock
+
+SOUND_FILES = "Sound files (*.wav;*.aif;*.aiff;*.flac)|*.wav;*.aif;*.aiff;*.flac"
+
 
 class StackEditor:
-    def __init__(self, sidebar, add_label: str, catalog, on_change):
-        """on_change: co udělat po změně seznamu (stránka překreslí panel)."""
+    def __init__(self, sidebar, add_button_text, item_classes, on_change):
         self.sidebar = sidebar
-        self.add_label = add_label
-        self.catalog = catalog
+        self.add_button_text = add_button_text
+        self.item_classes = item_classes
         self.on_change = on_change
-        self.stack = None
-        self.add_button = None
 
-    def show(self, stack, empty_hint: str):
-        """Přidá do panelu skupiny pro všechny prvky a tlačítko pro přidání."""
+    def add_to_sidebar(self, stack, empty_hint):
         self.stack = stack
-        for item in stack.items:
-            # i=item: lambda si musí zapamatovat tenhle prvek, ne poslední z cyklu
-            actions = [("Off" if item.enabled else "On", lambda i=item: self._later(stack.toggle, i)),
-                       ("Up", lambda i=item: self._later(stack.move, i, -1)),
-                       ("Down", lambda i=item: self._later(stack.move, i, 1)),
-                       ("Remove", lambda i=item: self._later(stack.remove, i))]
-            if hasattr(item, "load"):
-                actions.insert(0, ("Load", lambda i=item: self._load_file(i)))
-            self.sidebar.add_group(item.NAME if item.enabled else f"{item.NAME} (off)", actions=actions)
-            note = item.note() if hasattr(item, "note") else ""
-            if note:
-                self.sidebar.add_note(note)
-            self.sidebar.add_params(item)
         if not stack.items:
             self.sidebar.add_note(empty_hint)
-        self.add_button = self.sidebar.add_button(self.add_label, self._show_menu)
+        for item in stack.items:
+            self.add_item(item)
+        self.add_button = self.sidebar.add_button(self.add_button_text, self.choose_new_item)
 
-    def _later(self, action, *args):
-        """Provede změnu a překreslí panel, ale až po skončení kliknutí.
+    def add_item(self, item):
+        title = item.NAME if item.enabled else f"{item.NAME} (off)"
+        buttons = [
+            ("Off" if item.enabled else "On", lambda: self.change(self.stack.toggle, item)),
+            ("Up", lambda: self.change(self.stack.move_up, item)),
+            ("Down", lambda: self.change(self.stack.move_down, item)),
+            ("Remove", lambda: self.change(self.stack.remove, item)),
+        ]
+        if isinstance(item, SamplerBlock):
+            buttons.insert(0, ("Load", lambda: self.load_sound_file(item)))
+        self.sidebar.add_heading(title, buttons)
+        if isinstance(item, SamplerBlock):
+            self.sidebar.add_note(item.file_name() or "No sound file yet: click Load.")
+        self.sidebar.add_controls(item)
 
-        Tlačítko, na které se kliklo, je v panelu, který se teď smaže, a okno
-        nejde zrušit uprostřed jeho vlastní události. Proto wx.CallAfter.
-        """
-        def run():
-            action(*args)
-            self.on_change()
-        wx.CallAfter(run)
+    def change(self, action, item):
+        action(item)
+        self.on_change()
 
-    def _show_menu(self):
+    def choose_new_item(self):
+        sources = [item_class for item_class in self.item_classes if item_class.IS_SOURCE]
+        effects = [item_class for item_class in self.item_classes if not item_class.IS_SOURCE]
         menu = wx.Menu()
-        previous = None
-        for item_class in self.catalog:
-            if previous is not None and previous.IS_SOURCE != item_class.IS_SOURCE:
+        classes_in_menu = {}
+        for item_class in sources + effects:
+            if item_class is effects[0]:
                 menu.AppendSeparator()
-            entry = menu.Append(wx.ID_ANY, item_class.NAME)
-            menu.Bind(wx.EVT_MENU, lambda e, c=item_class: self._later(self.stack.add, c), entry)
-            previous = item_class
-        self.add_button.PopupMenu(menu, (0, self.add_button.GetSize().height))
-        menu.Destroy()
+            menu_item = menu.Append(wx.ID_ANY, item_class.NAME)
+            classes_in_menu[menu_item.GetId()] = item_class
+        chosen = self.add_button.GetPopupMenuSelectionFromUser(menu)
+        if chosen in classes_in_menu:
+            self.change(self.stack.add, classes_in_menu[chosen])
 
-    def _load_file(self, item):
-        with wx.FileDialog(self.sidebar, "Load sound", wildcard="Sound files (*.wav;*.aif;*.aiff;*.flac)|"
-                           "*.wav;*.aif;*.aiff;*.flac", style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST) as dialog:
+    def load_sound_file(self, sampler):
+        with wx.FileDialog(self.sidebar, "Load sound", wildcard=SOUND_FILES,
+                           style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST) as dialog:
             if dialog.ShowModal() != wx.ID_OK:
                 return
             try:
-                item.load(dialog.GetPath())
-            except Exception as error:      # pyo hlásí nečitelný soubor různými výjimkami
+                sampler.load(dialog.GetPath())
+            except Exception as error:
+                # pyo hlásí nečitelný soubor různými výjimkami
                 wx.MessageBox(f"Cannot load this file:\n{error}", "Load", wx.ICON_ERROR)
-                return
-        wx.CallAfter(self.on_change)     # panel s tlačítkem Load se překreslí až po kliknutí
+        self.on_change()

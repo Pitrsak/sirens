@@ -1,0 +1,41 @@
+{
+  "instrument": {
+    "Attack": 0.0066,
+    "Decay": 0.0949,
+    "Sustain": 0.0457,
+    "Release": 0.0564,
+    "Volume": 0.2573
+  },
+  "blocks": [
+    {
+      "block": "Noise",
+      "values": {
+        "Level": 0.3452
+      },
+      "extra": {},
+      "enabled": true
+    },
+    {
+      "block": "Filter",
+      "values": {
+        "Mode": 2,
+        "Cutoff": 946.5791,
+        "Resonance": 1.6091,
+        "Envelope": 0,
+        "Wobble": 0,
+        "Wobble rate": 2
+      },
+      "extra": {},
+      "enabled": true
+    },
+    {
+      "block": "Distortion",
+      "values": {
+        "Drive": 25.7223,
+        "Mix": 0.2524
+      },
+      "extra": {},
+      "enabled": true
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "instrument": {
+    "Attack": 0.0174,
+    "Decay": 0.5222,
+    "Sustain": 0.2972,
+    "Release": 0.1554,
+    "Volume": 0.1893
+  },
+  "blocks": [
+    {
+      "block": "Oscillator",
+      "values": {
+        "Wave": 1,
+        "Octave": -1,
+        "Detune": 0.0,
+        "Pitch drop": 0,
+        "Drop time": 0.06,
+        "Brightness": 1,
+        "Level": 0.5991
+      },
+      "extra": {},
+      "enabled": true
+    },
+    {
+      "block": "Oscillator",
+      "values": {
+        "Wave": 2,
+        "Octave": 0,
+        "Detune": -6.7961,
+        "Pitch drop": 0,
+        "Drop time": 0.0327,
+        "Brightness": 1,
+        "Level": 0.3981
+      },
+      "extra": {},
+      "enabled": true
+    },
+    {
+      "block": "Filter",
+      "values": {
+        "Mode": 0,
+        "Cutoff": 126.4739,
+        "Resonance": 1.1456,
+        "Envelope": 0.2348,
+        "Wobble": 0.3801,
+        "Wobble rate": 0.6666
+      },
+      "extra": {},
+      "enabled": true
+    },
+    {
+      "block": "Distortion",
+      "values": {
+        "Drive": 11.3676,
+        "Mix": 0.7518
+      },
+      "extra": {},
+      "enabled": true
+    }
+  ]
+}

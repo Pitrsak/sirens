@@ -1,0 +1,913 @@
+{
+  "tempo": 154,
+  "bars": 48,
+  "tracks": [
+    {
+      "name": "Kick",
+      "muted": false,
+      "current": "A",
+      "view_low": 6,
+      "instrument": {
+        "Attack": 0.0018,
+        "Decay": 0.3005,
+        "Sustain": 0.4126,
+        "Release": 0.2484,
+        "Volume": 1
+      },
+      "blocks": [
+        {
+          "block": "Oscillator",
+          "values": {
+            "Wave": 0,
+            "Octave": 0,
+            "Detune": 0.0,
+            "Pitch drop": 18,
+            "Drop time": 0.06,
+            "Brightness": 0.3058,
+            "Level": 0.5
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Oscillator",
+          "values": {
+            "Wave": 0,
+            "Octave": 0,
+            "Detune": 4.8544,
+            "Pitch drop": 0,
+            "Drop time": 0.0273,
+            "Brightness": 0.1068,
+            "Level": 0.5
+          },
+          "extra": {},
+          "enabled": false
+        },
+        {
+          "block": "Distortion",
+          "values": {
+            "Drive": 12.4999,
+            "Mix": 0.2427
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Filter",
+          "values": {
+            "Mode": 0,
+            "Cutoff": 312.7554,
+            "Resonance": 0.5,
+            "Envelope": 0.3592,
+            "Wobble": 0.4456,
+            "Wobble rate": 6.7551
+          },
+          "extra": {},
+          "enabled": true
+        }
+      ],
+      "patterns": {
+        "A": {
+          "bars": 2,
+          "grid": 16,
+          "notes": [
+            {
+              "step": 0,
+              "pitch": 26,
+              "length": 2,
+              "velocity": 100
+            },
+            {
+              "step": 4,
+              "pitch": 50,
+              "length": 3,
+              "velocity": 100
+            },
+            {
+              "step": 8,
+              "pitch": 26,
+              "length": 2,
+              "velocity": 100
+            },
+            {
+              "step": 16,
+              "pitch": 26,
+              "length": 1,
+              "velocity": 100
+            },
+            {
+              "step": 18,
+              "pitch": 26,
+              "length": 1,
+              "velocity": 100
+            },
+            {
+              "step": 20,
+              "pitch": 26,
+              "length": 1,
+              "velocity": 100
+            },
+            {
+              "step": 20,
+              "pitch": 39,
+              "length": 3,
+              "velocity": 100
+            },
+            {
+              "step": 22,
+              "pitch": 26,
+              "length": 1,
+              "velocity": 100
+            },
+            {
+              "step": 26,
+              "pitch": 39,
+              "length": 3,
+              "velocity": 100
+            }
+          ]
+        }
+      },
+      "arrangement": {
+        "0": "A",
+        "1": "A",
+        "2": "A",
+        "5": "A",
+        "4": "A",
+        "3": "A",
+        "9": "A",
+        "7": "A",
+        "6": "A",
+        "16": "A",
+        "15": "A",
+        "14": "A",
+        "13": "A",
+        "12": "A",
+        "11": "A",
+        "10": "A",
+        "8": "A"
+      }
+    },
+    {
+      "name": "hi-hat",
+      "muted": false,
+      "current": "A",
+      "view_low": 48,
+      "instrument": {
+        "Attack": 0.0066,
+        "Decay": 0.0949,
+        "Sustain": 0.0457,
+        "Release": 0.0564,
+        "Volume": 0.2573
+      },
+      "blocks": [
+        {
+          "block": "Noise",
+          "values": {
+            "Level": 0.3452
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Filter",
+          "values": {
+            "Mode": 2,
+            "Cutoff": 946.5791,
+            "Resonance": 1.6091,
+            "Envelope": 0,
+            "Wobble": 0,
+            "Wobble rate": 2
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Distortion",
+          "values": {
+            "Drive": 25.7223,
+            "Mix": 0.2524
+          },
+          "extra": {},
+          "enabled": true
+        }
+      ],
+      "patterns": {},
+      "arrangement": {}
+    },
+    {
+      "name": "Snare",
+      "muted": false,
+      "current": "A",
+      "view_low": 79,
+      "instrument": {
+        "Attack": 0.0079,
+        "Decay": 0.1327,
+        "Sustain": 0,
+        "Release": 0.0259,
+        "Volume": 0.6954
+      },
+      "blocks": [
+        {
+          "block": "Noise",
+          "values": {
+            "Level": 0.7919
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Filter",
+          "values": {
+            "Mode": 1,
+            "Cutoff": 1392.0973,
+            "Resonance": 1.0787,
+            "Envelope": 0,
+            "Wobble": 0,
+            "Wobble rate": 0.1378
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Reverb",
+          "values": {
+            "Size": 0.1015,
+            "Damping": 0.2132,
+            "Mix": 0.2386
+          },
+          "extra": {},
+          "enabled": true
+        }
+      ],
+      "patterns": {
+        "A": {
+          "bars": 1,
+          "grid": 16,
+          "notes": [
+            {
+              "step": 4,
+              "pitch": 103,
+              "length": 1,
+              "velocity": 100
+            },
+            {
+              "step": 12,
+              "pitch": 103,
+              "length": 1,
+              "velocity": 100
+            }
+          ]
+        }
+      },
+      "arrangement": {
+        "0": "A",
+        "1": "A",
+        "2": "A",
+        "3": "A",
+        "4": "A",
+        "5": "A",
+        "10": "A",
+        "9": "A",
+        "8": "A",
+        "7": "A",
+        "6": "A",
+        "11": "A",
+        "16": "A",
+        "15": "A",
+        "14": "A",
+        "13": "A",
+        "12": "A"
+      }
+    },
+    {
+      "name": "synth",
+      "muted": false,
+      "current": "A",
+      "view_low": 12,
+      "instrument": {
+        "Attack": 0.0174,
+        "Decay": 0.5222,
+        "Sustain": 0.2972,
+        "Release": 0.1554,
+        "Volume": 0.1893
+      },
+      "blocks": [
+        {
+          "block": "Oscillator",
+          "values": {
+            "Wave": 1,
+            "Octave": -1,
+            "Detune": 0.0,
+            "Pitch drop": 0,
+            "Drop time": 0.06,
+            "Brightness": 1,
+            "Level": 0.5991
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Oscillator",
+          "values": {
+            "Wave": 2,
+            "Octave": 0,
+            "Detune": -6.7961,
+            "Pitch drop": 0,
+            "Drop time": 0.0327,
+            "Brightness": 1,
+            "Level": 0.3981
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Filter",
+          "values": {
+            "Mode": 0,
+            "Cutoff": 126.4739,
+            "Resonance": 1.1456,
+            "Envelope": 0.2348,
+            "Wobble": 0.3801,
+            "Wobble rate": 0.6666
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Distortion",
+          "values": {
+            "Drive": 11.3676,
+            "Mix": 0.7518
+          },
+          "extra": {},
+          "enabled": true
+        }
+      ],
+      "patterns": {
+        "A": {
+          "bars": 2,
+          "grid": 16,
+          "notes": [
+            {
+              "step": 4,
+              "pitch": 62,
+              "length": 4,
+              "velocity": 100
+            },
+            {
+              "step": 16,
+              "pitch": 33,
+              "length": 1,
+              "velocity": 100
+            },
+            {
+              "step": 18,
+              "pitch": 33,
+              "length": 1,
+              "velocity": 100
+            },
+            {
+              "step": 20,
+              "pitch": 33,
+              "length": 1,
+              "velocity": 100
+            },
+            {
+              "step": 20,
+              "pitch": 50,
+              "length": 3,
+              "velocity": 100
+            },
+            {
+              "step": 22,
+              "pitch": 33,
+              "length": 1,
+              "velocity": 100
+            },
+            {
+              "step": 26,
+              "pitch": 50,
+              "length": 3,
+              "velocity": 100
+            }
+          ]
+        },
+        "B": {
+          "bars": 2,
+          "grid": 16,
+          "notes": []
+        }
+      },
+      "arrangement": {
+        "2": "A",
+        "3": "A",
+        "4": "A",
+        "0": "A",
+        "1": "A",
+        "5": "A",
+        "10": "A",
+        "9": "A",
+        "8": "A",
+        "7": "A",
+        "6": "A",
+        "11": "A",
+        "16": "A",
+        "15": "A",
+        "14": "A",
+        "13": "A",
+        "12": "A"
+      }
+    },
+    {
+      "name": "triplet",
+      "muted": false,
+      "current": "A",
+      "view_low": 29,
+      "instrument": {
+        "Attack": 0.01,
+        "Decay": 0.0723,
+        "Sustain": 0.4709,
+        "Release": 0.5775,
+        "Volume": 0.5146
+      },
+      "blocks": [
+        {
+          "block": "Oscillator",
+          "values": {
+            "Wave": 1,
+            "Octave": -1,
+            "Detune": 17.4757,
+            "Pitch drop": 0,
+            "Drop time": 0.0134,
+            "Brightness": 0.335,
+            "Level": 0.966
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Oscillator",
+          "values": {
+            "Wave": 2,
+            "Octave": -1,
+            "Detune": 0.9709,
+            "Pitch drop": 0,
+            "Drop time": 0.02,
+            "Brightness": 0.5631,
+            "Level": 0.4126
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Distortion",
+          "values": {
+            "Drive": 14.8298,
+            "Mix": 0.335
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Filter",
+          "values": {
+            "Mode": 2,
+            "Cutoff": 500.1362,
+            "Resonance": 1,
+            "Envelope": 0,
+            "Wobble": 0.4325,
+            "Wobble rate": 2
+          },
+          "extra": {},
+          "enabled": true
+        }
+      ],
+      "patterns": {
+        "A": {
+          "bars": 4,
+          "grid": 16,
+          "notes": [
+            {
+              "step": 16,
+              "pitch": 46,
+              "length": 1,
+              "velocity": 100
+            },
+            {
+              "step": 18,
+              "pitch": 46,
+              "length": 1,
+              "velocity": 100
+            },
+            {
+              "step": 20,
+              "pitch": 46,
+              "length": 1,
+              "velocity": 100
+            },
+            {
+              "step": 22,
+              "pitch": 46,
+              "length": 1,
+              "velocity": 100
+            }
+          ]
+        }
+      },
+      "arrangement": {
+        "6": "A",
+        "7": "A"
+      }
+    },
+    {
+      "name": "juice",
+      "muted": false,
+      "current": "A",
+      "view_low": 30,
+      "instrument": {
+        "Attack": 0.01,
+        "Decay": 0.8562,
+        "Sustain": 0.6408,
+        "Release": 0.1217,
+        "Volume": 0.5097
+      },
+      "blocks": [
+        {
+          "block": "Oscillator",
+          "values": {
+            "Wave": 1,
+            "Octave": 0,
+            "Detune": 0,
+            "Pitch drop": 0,
+            "Drop time": 0.0382,
+            "Brightness": 0.8301,
+            "Level": 0.6165
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Oscillator",
+          "values": {
+            "Wave": 2,
+            "Octave": -1,
+            "Detune": -7.767,
+            "Pitch drop": 6,
+            "Drop time": 0.0167,
+            "Brightness": 0.7573,
+            "Level": 0.5291
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Filter",
+          "values": {
+            "Mode": 2,
+            "Cutoff": 4573.5486,
+            "Resonance": 3.9587,
+            "Envelope": 0.1699,
+            "Wobble": 0.2053,
+            "Wobble rate": 0.7177
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Filter",
+          "values": {
+            "Mode": 2,
+            "Cutoff": 4135.8424,
+            "Resonance": 2.9442,
+            "Envelope": 0.3835,
+            "Wobble": 0.2709,
+            "Wobble rate": 0.1898
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Distortion",
+          "values": {
+            "Drive": 1.7345,
+            "Mix": 0.3204
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Oscillator",
+          "values": {
+            "Wave": 0,
+            "Octave": -1,
+            "Detune": 13.5922,
+            "Pitch drop": 0,
+            "Drop time": 0.0715,
+            "Brightness": 0.5728,
+            "Level": 0.5
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Filter",
+          "values": {
+            "Mode": 2,
+            "Cutoff": 534.8284,
+            "Resonance": 4.8811,
+            "Envelope": 0.4563,
+            "Wobble": 0.1966,
+            "Wobble rate": 0.4385
+          },
+          "extra": {},
+          "enabled": true
+        }
+      ],
+      "patterns": {
+        "A": {
+          "bars": 2,
+          "grid": 16,
+          "notes": [
+            {
+              "step": 0,
+              "pitch": 51,
+              "length": 5,
+              "velocity": 100
+            },
+            {
+              "step": 5,
+              "pitch": 41,
+              "length": 11,
+              "velocity": 100
+            },
+            {
+              "step": 5,
+              "pitch": 47,
+              "length": 1,
+              "velocity": 100
+            },
+            {
+              "step": 6,
+              "pitch": 45,
+              "length": 1,
+              "velocity": 100
+            },
+            {
+              "step": 7,
+              "pitch": 43,
+              "length": 1,
+              "velocity": 100
+            },
+            {
+              "step": 16,
+              "pitch": 45,
+              "length": 7,
+              "velocity": 58
+            },
+            {
+              "step": 23,
+              "pitch": 57,
+              "length": 4,
+              "velocity": 32
+            },
+            {
+              "step": 27,
+              "pitch": 54,
+              "length": 3,
+              "velocity": 30
+            },
+            {
+              "step": 29,
+              "pitch": 52,
+              "length": 3,
+              "velocity": 35
+            }
+          ]
+        }
+      },
+      "arrangement": {
+        "2": "A",
+        "3": "A",
+        "4": "A",
+        "5": "A",
+        "6": "A",
+        "7": "A",
+        "1": "A",
+        "0": "A",
+        "8": "A",
+        "9": "A",
+        "10": "A",
+        "11": "A",
+        "16": "A",
+        "15": "A",
+        "14": "A",
+        "13": "A",
+        "12": "A"
+      }
+    },
+    {
+      "name": "string/train",
+      "muted": false,
+      "current": "A",
+      "view_low": 103,
+      "instrument": {
+        "Attack": 0.01,
+        "Decay": 0.3,
+        "Sustain": 0.7,
+        "Release": 0.4,
+        "Volume": 0.4175
+      },
+      "blocks": [
+        {
+          "block": "Oscillator",
+          "values": {
+            "Wave": 0,
+            "Octave": -1,
+            "Detune": 0,
+            "Pitch drop": 0,
+            "Drop time": 0.051,
+            "Brightness": 1,
+            "Level": 0.6311
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Oscillator",
+          "values": {
+            "Wave": 0,
+            "Octave": 0,
+            "Detune": -18.4466,
+            "Pitch drop": 5,
+            "Drop time": 0.0234,
+            "Brightness": 0.4612,
+            "Level": 0.5631
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Filter",
+          "values": {
+            "Mode": 0,
+            "Cutoff": 4276.8802,
+            "Resonance": 0.8228,
+            "Envelope": 0.4175,
+            "Wobble": 0.1573,
+            "Wobble rate": 0.3513
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Reverb",
+          "values": {
+            "Size": 0.8,
+            "Damping": 0.5,
+            "Mix": 0.5583
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Distortion",
+          "values": {
+            "Drive": 3.4362,
+            "Mix": 0.835
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Filter",
+          "values": {
+            "Mode": 0,
+            "Cutoff": 723.24,
+            "Resonance": 1.4684,
+            "Envelope": 0.1359,
+            "Wobble": 0.0655,
+            "Wobble rate": 2.6488
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Oscillator",
+          "values": {
+            "Wave": 0,
+            "Octave": -1,
+            "Detune": -42.7184,
+            "Pitch drop": 0,
+            "Drop time": 0.0523,
+            "Brightness": 0.0728,
+            "Level": 0.3447
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Filter",
+          "values": {
+            "Mode": 0,
+            "Cutoff": 1414.3098,
+            "Resonance": 1.0995,
+            "Envelope": 0.1068,
+            "Wobble": 0.0481,
+            "Wobble rate": 0.3877
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Reverb",
+          "values": {
+            "Size": 0.8252,
+            "Damping": 0,
+            "Mix": 0.7282
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Delay",
+          "values": {
+            "Time": 0.0894,
+            "Feedback": 0.4612,
+            "Mix": 0.5485
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Distortion",
+          "values": {
+            "Drive": 11.1538,
+            "Mix": 0.233
+          },
+          "extra": {},
+          "enabled": true
+        }
+      ],
+      "patterns": {
+        "A": {
+          "bars": 4,
+          "grid": 16,
+          "notes": [
+            {
+              "step": 0,
+              "pitch": 86,
+              "length": 64,
+              "velocity": 70
+            }
+          ]
+        },
+        "B": {
+          "bars": 4,
+          "grid": 16,
+          "notes": [
+            {
+              "step": 0,
+              "pitch": 77,
+              "length": 64,
+              "velocity": 100
+            },
+            {
+              "step": 0,
+              "pitch": 86,
+              "length": 64,
+              "velocity": 100
+            }
+          ]
+        }
+      },
+      "arrangement": {
+        "13": "B",
+        "14": "B",
+        "12": "B",
+        "16": "B",
+        "15": "B",
+        "4": "A",
+        "5": "A",
+        "6": "A",
+        "7": "A",
+        "11": "B",
+        "10": "B",
+        "9": "B",
+        "8": "B"
+      }
+    }
+  ],
+  "visual": [
+    {
+      "layer": "Glow",
+      "values": {
+        "Amount": 0.8,
+        "Radius": 10,
+        "React to": 0,
+        "Reaction": 1
+      },
+      "enabled": true
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "instrument": {
+    "Attack": 0.002,
+    "Decay": 4,
+    "Sustain": 1,
+    "Release": 0.5,
+    "Volume": 0.6
+  },
+  "blocks": [
+    {
+      "block": "Piano",
+      "values": {
+        "Octave": 0,
+        "Detune": 0,
+        "Ring": 10,
+        "Brightness": 0.65,
+        "Stiffness": 0.3,
+        "Level": 0.7
+      },
+      "extra": {},
+      "enabled": true
+    },
+    {
+      "block": "Reverb",
+      "values": {
+        "Size": 0.8,
+        "Damping": 0.5,
+        "Mix": 0.25
+      },
+      "extra": {},
+      "enabled": true
+    }
+  ]
+}

@@ -1,287 +1,167 @@
-"""Časová osa písně: řádek pro každou stopu, sloupec pro každý takt, dole automatizace.
-
-Ovládání:
- - klik na číslo taktu nahoře: odtud začne přehrávání v režimu Song
- - klik na jméno stopy: vybere ji (Sound tab pak edituje její nástroj); klik na M: ztlumí
- - klik / tažení v řádku stopy: vloží do taktů její právě editovaný pattern
-   (klik na takt, kde už ten pattern je, ho naopak maže)
- - spodní řádek: automatizace vybraného slideru; klik / tažení nastaví hodnotu
-   v taktu podle výšky, pravé tlačítko hodnotu smaže
- - kolečko myši (nebo vodorovný posun na touchpadu): posun v čase, když se
-   celá píseň nevejde; při přehrávání se pohled posouvá s ukazatelem sám
-
-Takt má šířku aspoň MIN_BAR_W, aby se do něj dalo kliknout. Když je taktů víc,
-než se vejde, ukazuje se jen výřez od taktu first_bar.
-"""
-
-import math
-
-import wx
+"""časová osa: řádek pro každou stopu, sloupec pro každý takt"""
 
 from sirens.song import TICKS_PER_BAR
 from sirens.ui import theme
+from sirens.ui.canvas import Canvas
 
-NAME_W = 130       # sloupec se jmény stop
-HEADER_H = 22      # řádek s čísly taktů
-ROW_H = 30         # výška řádku stopy
-LANE_H = 80        # výška řádku automatizace
-MIN_BAR_W = 14     # nejužší takt (px)
-WHEEL_BARS = 4     # o kolik taktů posune jeden krok kolečka
+NAMES_WIDTH = 130
+MUTE_WIDTH = 28
+HEADER_HEIGHT = 22
+ROW_HEIGHT = 30
+MIN_BAR_WIDTH = 14  # px, užší takty už ne, pak se v ose roluje
+BARS_PER_WHEEL_STEP = 4
+ERASE = None  # místo jména patternu, tažení pak maže
 
 
-class TimelineView(wx.Control):
-    def __init__(self, parent, song, player, on_select, get_lane):
-        """on_select(track): výběr stopy. get_lane(): (vlastník, Param) automatizace, nebo None."""
-        super().__init__(parent, style=wx.BORDER_NONE)
-        self.song, self.player = song, player
-        self.on_select, self.get_lane = on_select, get_lane
-        self.selected = None
-        self.paint_row = None        # (stopa, pattern nebo None = mazání) při tažení
-        self.first_bar = 0           # první viditelný takt (posun v čase)
-        self.wheel = 0               # nasčítané otočení kolečka (touchpad posílá malé kroky)
-        self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
-        self.fit()
-        self.Bind(wx.EVT_PAINT, self._on_paint)
-        self.Bind(wx.EVT_LEFT_DOWN, self._on_down)
-        self.Bind(wx.EVT_LEFT_UP, self._on_up)
-        self.Bind(wx.EVT_MOTION, self._on_motion)
-        self.Bind(wx.EVT_RIGHT_DOWN, self._on_right)
-        self.Bind(wx.EVT_MOUSEWHEEL, self._on_wheel)
-        self.Bind(wx.EVT_SIZE, lambda e: self.Refresh())
+class TimelineView(Canvas):
+    def __init__(self, parent, song, player, selected_track, on_select_track, on_mute):
+        super().__init__(parent, background=theme.VIEWPORT)
+        self.song = song
+        self.player = player
+        self.selected_track = selected_track
+        self.on_select_track = on_select_track
+        self.on_mute = on_mute
+        self.first_bar = 0
+        self.dragged_track = None
+        self.pattern_to_place = ERASE
+        self.fit_height()
 
-    # --- rozložení ---
+    def fit_height(self):
+        self.SetMinSize((-1, HEADER_HEIGHT + len(self.song.tracks) * ROW_HEIGHT + 8))
 
-    def fit(self):
-        """Výška podle počtu stop: všechny řádky a automatizace se musí vejít."""
-        self.SetMinSize((-1, HEADER_H + len(self.song.tracks) * ROW_H + 8 + LANE_H + 8))
+    def bar_width(self):
+        bars_area = self.GetClientSize().Width - NAMES_WIDTH
+        return max(MIN_BAR_WIDTH, bars_area / self.song.bars)
 
-    def _bar_w(self):
-        return max(MIN_BAR_W, (self.GetClientSize()[0] - NAME_W) / self.song.bars)
+    def bars_on_screen(self):
+        bars_area = self.GetClientSize().Width - NAMES_WIDTH
+        return max(1, int(bars_area / self.bar_width()))
 
-    def _visible_bars(self) -> int:
-        """Kolik celých taktů se vejde na šířku."""
-        return max(1, int((self.GetClientSize()[0] - NAME_W) / self._bar_w()))
+    def x_of(self, bar):
+        return NAMES_WIDTH + (bar - self.first_bar) * self.bar_width()
 
-    def _scroll_to(self, bar: int):
-        """Posune výřez tak, aby začínal taktem bar (ne však za konec písně)."""
-        self.first_bar = max(0, min(bar, self.song.bars - self._visible_bars()))
+    def y_of(self, row):
+        return HEADER_HEIGHT + row * ROW_HEIGHT
 
-    def _x(self, bar: float) -> float:
-        """Vodorovná pozice začátku taktu na obrazovce."""
-        return NAME_W + (bar - self.first_bar) * self._bar_w()
+    def bar_at(self, x):
+        bar = self.first_bar + int((x - NAMES_WIDTH) // self.bar_width())
+        return bar if x >= NAMES_WIDTH and 0 <= bar < self.song.bars else None
 
-    def _lane_top(self):
-        return HEADER_H + len(self.song.tracks) * ROW_H + 8
+    def track_at(self, y):
+        row = int((y - HEADER_HEIGHT) // ROW_HEIGHT)
+        return self.song.tracks[row] if 0 <= row < len(self.song.tracks) else None
 
-    def _bar_at(self, x):
-        bar = self.first_bar + int((x - NAME_W) // self._bar_w())
-        return bar if x >= NAME_W and 0 <= bar < self.song.bars else None
+    def is_on_mute_button(self, x):
+        return NAMES_WIDTH - MUTE_WIDTH < x < NAMES_WIDTH
 
-    def _row_at(self, y):
-        row = int((y - HEADER_H) // ROW_H)
-        return self.song.tracks[row] if y >= HEADER_H and row < len(self.song.tracks) else None
+    def scroll_to(self, bar):
+        last_possible = max(0, self.song.bars - self.bars_on_screen())
+        self.first_bar = min(last_possible, max(0, bar))
 
-    # --- automatizace: hodnota <-> výška v řádku ---
+    def mouse_pressed(self, x, y):
+        bar = self.bar_at(x)
+        track = self.track_at(y)
+        if y < HEADER_HEIGHT and bar is not None:
+            self.player.start_bar = bar
+        elif track and bar is not None:
+            self.start_placing(track, bar)
+        elif track and self.is_on_mute_button(x):
+            self.on_mute(track)
+        elif track:
+            self.on_select_track(track)
+        self.redraw()
 
-    @staticmethod
-    def _to_unit(param, value):
-        if param.log:
-            return math.log(value / param.lo) / math.log(param.hi / param.lo)
-        return (value - param.lo) / (param.hi - param.lo)
+    def mouse_dragged(self, x, y):
+        self.place_pattern(self.bar_at(x))
 
-    @staticmethod
-    def _from_unit(param, unit):
-        unit = min(1.0, max(0.0, unit))
-        if param.log:
-            return param.lo * (param.hi / param.lo) ** unit
-        return param.lo + unit * (param.hi - param.lo)
+    def mouse_released(self, x, y):
+        self.dragged_track = None
 
-    def _set_lane(self, x, y):
-        lane, bar = self.get_lane(), self._bar_at(x)
-        if lane is None or bar is None:
+    def double_clicked(self, x, y):
+        # rychlý dvojklik nemá pattern vložit a hned zase smazat
+        pass
+
+    def wheel_turned(self, steps):
+        self.scroll_to(self.first_bar - steps * BARS_PER_WHEEL_STEP)
+        self.redraw()
+
+    def start_placing(self, track, bar):
+        # jestli se maže nebo vkládá, se rozhodne prvním klikem a platí pro celé tažení
+        already_there = track.arrangement.get(bar) == track.current
+        self.dragged_track = track
+        self.pattern_to_place = ERASE if already_there else track.current
+        self.place_pattern(bar)
+
+    def place_pattern(self, bar):
+        if self.dragged_track is None or bar is None:
             return
-        owner, param = lane
-        top = self._lane_top()
-        unit = 1 - (y - top) / LANE_H
-        owner.automation.setdefault(param.label, {})[bar] = self._from_unit(param, unit)
-        self.Refresh()
-
-    # --- myš ---
-
-    def _on_down(self, event):
-        x, y = event.GetX(), event.GetY()
-        bar = self._bar_at(x)
-        if y < HEADER_H:
-            if bar is not None:
-                self.player.start_bar = bar
-                self.Refresh()
-            return
-        if y >= self._lane_top():
-            self._set_lane(x, y)
-            self.CaptureMouse()
-            return
-        track = self._row_at(y)
-        if track is None:
-            return
-        if x < NAME_W:
-            if x > NAME_W - 28:
-                track.muted = not track.muted
-                self.Refresh()
-            else:
-                self.on_select(track)
-            return
-        # klik na takt s právě editovaným patternem = mazání, jinak vkládání
-        erase = track.arrangement.get(bar) == track.current
-        self.paint_row = (track, None if erase else track.current)
-        self._paint(bar)
-        self.CaptureMouse()
-
-    def _paint(self, bar):
-        if bar is None or self.paint_row is None:
-            return
-        track, name = self.paint_row
-        if name is None:
-            track.arrangement.pop(bar, None)
+        if self.pattern_to_place is ERASE:
+            self.dragged_track.arrangement.pop(bar, None)
         else:
-            track.arrangement[bar] = name
-        self.Refresh()
+            self.dragged_track.arrangement[bar] = self.pattern_to_place
+        self.redraw()
 
-    def _on_motion(self, event):
-        if not (event.Dragging() and self.HasCapture()):
-            return
-        if self.paint_row is not None:
-            self._paint(self._bar_at(event.GetX()))
-        else:
-            self._set_lane(event.GetX(), event.GetY())
-
-    def _on_up(self, event):
-        if self.HasCapture():
-            self.ReleaseMouse()
-        self.paint_row = None
-
-    def _on_wheel(self, event):
-        """Kolečko posouvá v čase: dolů / doprava = dál v písni."""
-        rotation = event.GetWheelRotation()
-        if event.GetWheelAxis() == wx.MOUSE_WHEEL_VERTICAL:
-            rotation = -rotation                     # otočení dolů má zápornou hodnotu
-        self.wheel += rotation
-        steps = int(self.wheel / event.GetWheelDelta())
-        if steps:
-            self.wheel -= steps * event.GetWheelDelta()
-            self._scroll_to(self.first_bar + steps * WHEEL_BARS)
-            self.Refresh()
-
-    def _on_right(self, event):
-        lane, bar = self.get_lane(), self._bar_at(event.GetX())
-        if lane and bar is not None and event.GetY() >= self._lane_top():
-            owner, param = lane
-            owner.automation.get(param.label, {}).pop(bar, None)
-            self.Refresh()
-
-    # --- kreslení ---
-
-    def _on_paint(self, event):
-        dc = wx.AutoBufferedPaintDC(self)
-        dc.SetBackground(wx.Brush(theme.VIEWPORT))
-        dc.Clear()
-        gc = wx.GraphicsContext.Create(dc)
-        w, h = self.GetClientSize()
-        bar_w = self._bar_w()
-        top = self._lane_top()
-        playing = self.player.playing and self.player.mode == "Song"
-
-        # při přehrávání pohled sleduje ukazatel (když uteče z výřezu, otočí se stránka)
-        visible = self._visible_bars()
-        if playing:
-            play_bar = self.player.position // TICKS_PER_BAR
-            if not self.first_bar <= play_bar < self.first_bar + visible:
-                self._scroll_to(play_bar)
-        self._scroll_to(self.first_bar)              # po zkrácení písně nebo změně šířky okna
-        bars = range(self.first_bar, min(self.song.bars, self.first_bar + visible + 1))
-
-        # zvýraznění vybrané stopy přes celou šířku
+    def draw(self, pen, width, height):
+        self.follow_playhead()
         for row, track in enumerate(self.song.tracks):
-            if track is self.selected:
-                gc.SetBrush(wx.Brush(theme.SLIDER_TRACK))
-                gc.SetPen(wx.TRANSPARENT_PEN)
-                gc.DrawRectangle(0, HEADER_H + row * ROW_H, w, ROW_H)
+            self.draw_name(pen, row, track, width)
+        pen.draw_only_inside(NAMES_WIDTH, 0, width - NAMES_WIDTH, height)
+        self.draw_bars(pen, height)
+        for row, track in enumerate(self.song.tracks):
+            self.draw_patterns(pen, row, track)
+        self.draw_playhead(pen, height)
+        pen.draw_everywhere()
+        self.draw_scroll_indicator(pen, width)
 
-        # vše, co patří k taktům, se kreslí jen vpravo od sloupce se jmény
-        gc.Clip(NAME_W, 0, w - NAME_W, h)
+    def is_playing(self):
+        return self.player.playing and self.player.mode == "Song"
 
-        # čísla taktů a značka začátku přehrávání
-        gc.SetFont(theme.font(9), theme.TEXT_DIM)
-        for bar in bars:
-            x = self._x(bar)
-            gc.SetPen(wx.Pen(theme.GRID if bar % 4 else theme.BORDER, 1))
-            gc.StrokeLine(x, HEADER_H, x, h)
+    def follow_playhead(self):
+        bar = self.player.playing_tick // TICKS_PER_BAR
+        is_on_screen = self.first_bar <= bar < self.first_bar + self.bars_on_screen()
+        if self.is_playing() and not is_on_screen:
+            self.scroll_to(bar)
+        else:
+            # po zkrácení písně nebo změně šířky okna nesmí osa zůstat za koncem
+            self.scroll_to(self.first_bar)
+
+    def draw_name(self, pen, row, track, width):
+        y = self.y_of(row)
+        if track is self.selected_track:
+            pen.box(0, y, width, ROW_HEIGHT, theme.SLIDER_TRACK)
+        name_color = theme.TEXT_DIM if track.muted else theme.TEXT
+        mute_color = theme.ERROR if track.muted else theme.TEXT_DIM
+        pen.text(track.name, 10, y + ROW_HEIGHT / 2, name_color, bold=track is self.selected_track)
+        pen.text("M", NAMES_WIDTH - MUTE_WIDTH / 2, y + ROW_HEIGHT / 2, mute_color, size=10,
+                 bold=True, align="center")
+
+    def draw_bars(self, pen, height):
+        for bar in range(self.first_bar, self.song.bars):
+            x = self.x_of(bar)
+            pen.line(x, HEADER_HEIGHT, x, height, theme.GRID if bar % 4 else theme.BORDER)
             if bar % 4 == 0:
-                gc.DrawText(str(bar + 1), x + 3, 4)
-        gc.SetBrush(wx.Brush(theme.TEXT_MUTED))
-        gc.SetPen(wx.TRANSPARENT_PEN)
-        gc.DrawRectangle(self._x(self.player.start_bar), HEADER_H - 4, bar_w, 3)
+                pen.text(str(bar + 1), x + 3, HEADER_HEIGHT / 2 - 1, theme.TEXT_DIM, size=9)
+        pen.box(self.x_of(self.player.start_bar), HEADER_HEIGHT - 4, self.bar_width(), 3, theme.TEXT_MUTED)
 
-        # patterny ve stopách
-        for row, track in enumerate(self.song.tracks):
-            y = HEADER_H + row * ROW_H
-            for bar, name in list(track.arrangement.items()):
-                if bar not in bars:
-                    continue
-                x = self._x(bar)
-                # pokračování stejného patternu (na začátku výřezu ale jméno ukážeme)
-                continues = track.arrangement.get(bar - 1) == name and bar > self.first_bar
-                gc.SetPen(wx.TRANSPARENT_PEN)
-                gc.SetBrush(wx.Brush(theme.TEXT_DIM if track.muted else theme.SLIDER_FILL_HOT))
-                gc.DrawRectangle(x + (0 if continues else 1), y + 4, bar_w - (0 if continues else 1), ROW_H - 8)
-                if not continues:
-                    gc.SetFont(theme.font(10, bold=True), theme.TEXT)
-                    gc.DrawText(name, x + 4, y + 8)
+    def draw_patterns(self, pen, row, track):
+        y = self.y_of(row)
+        color = theme.SLIDER_FILL if track.muted else theme.SLIDER_FILL_HOT
+        for bar, name in track.arrangement.items():
+            x = self.x_of(bar)
+            # stejný pattern za sebou se kreslí jako jeden dlouhý blok
+            continues = track.arrangement.get(bar - 1) == name
+            gap = 0 if continues else 1
+            pen.box(x + gap, y + 4, self.bar_width() - gap, ROW_HEIGHT - 8, color)
+            if not continues or bar == self.first_bar:
+                pen.text(name, x + 4, y + ROW_HEIGHT / 2, size=10, bold=True)
 
-        # automatizace
-        lane = self.get_lane()
-        if lane is not None:
-            owner, param = lane
-            values = owner.automation.get(param.label, {})
-            # hodnota platí od začátku taktu, proto bod na jeho levém okraji
-            points = [(self._x(bar) + 3, top + LANE_H * (1 - self._to_unit(param, values[bar])))
-                      for bar in sorted(values) if bar < self.song.bars]
-            if len(points) > 1:
-                path = gc.CreatePath()
-                path.MoveToPoint(*points[0])
-                for point in points[1:]:
-                    path.AddLineToPoint(*point)
-                gc.SetPen(wx.Pen(theme.TEXT_MUTED, 1))
-                gc.StrokePath(path)
-            gc.SetBrush(wx.Brush(theme.ACCENT))
-            gc.SetPen(wx.TRANSPARENT_PEN)
-            for px, py in points:
-                gc.DrawEllipse(px - 3, py - 3, 6, 6)
+    def draw_playhead(self, pen, height):
+        if self.is_playing():
+            x = self.x_of(self.player.playing_tick / TICKS_PER_BAR)
+            pen.line(x, 0, x, height, theme.ACCENT)
 
-        # ukazatel přehrávání v režimu Song
-        if playing:
-            gc.SetPen(wx.Pen(theme.ACCENT, 1))
-            x = self._x(self.player.position / TICKS_PER_BAR)     # position je v tikách
-            gc.StrokeLine(x, 0, x, h)
-        gc.ResetClip()
-
-        # posuvník nahoře: jakou část písně výřez ukazuje
-        if visible < self.song.bars:
-            span = w - NAME_W
-            gc.SetBrush(wx.Brush(theme.TEXT_DIM))
-            gc.SetPen(wx.TRANSPARENT_PEN)
-            gc.DrawRectangle(NAME_W + span * self.first_bar / self.song.bars, 0,
-                             span * visible / self.song.bars, 2)
-
-        # jména stop a M (ztlumení)
-        for row, track in enumerate(self.song.tracks):
-            y = HEADER_H + row * ROW_H
-            gc.SetFont(theme.font(11, bold=track is self.selected),
-                       theme.TEXT_DIM if track.muted else theme.TEXT)
-            gc.DrawText(track.name, 10, y + 8)
-            gc.SetFont(theme.font(10, bold=True), theme.ERROR if track.muted else theme.TEXT_DIM)
-            gc.DrawText("M", NAME_W - 20, y + 8)
-
-        gc.SetPen(wx.Pen(theme.BORDER, 1))
-        gc.StrokeLine(0, top - 4, w, top - 4)
-        gc.SetFont(theme.font(10), theme.TEXT_MUTED)
-        gc.DrawText("Automation" if lane is None else f"Auto: {lane[1].label}", 10, top + 4)
+    def draw_scroll_indicator(self, pen, width):
+        if self.bars_on_screen() < self.song.bars:
+            pixels_per_bar = (width - NAMES_WIDTH) / self.song.bars
+            pen.box(NAMES_WIDTH + self.first_bar * pixels_per_bar, 0,
+                    self.bars_on_screen() * pixels_per_bar, 2, theme.TEXT_DIM)

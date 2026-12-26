@@ -1,358 +1,267 @@
-"""Vrstvy, ze kterých se skládá obraz (jako bloky u zvuku).
-
-Obraz (canvas) je pole HEIGHT x WIDTH x 3 (R, G, B) s hodnotami 0..1.
-Vrstvy se provedou shora dolů, každá dostane canvas a vrátí ho upravený:
- - tvary (IS_SOURCE = True) do něj něco nakreslí (kruh, vlnu, částice...),
- - efekty (IS_SOURCE = False) změní celý obraz (dozvuk, zrcadlo, záře...).
-
-Každá vrstva může reagovat na zvuk: "React to" vybere, na co (hlasitost,
-basy, středy, výšky, úder), "Reaction" jak silně. drive() z toho dá číslo
-0..2, které vrstva použije (zvětší tvar, zesílí efekt, ...).
-
-Tvary kreslí OpenCV do 8bitové vrstvy (vyhlazené čáry umí jen v 8 bitech)
-a ta se k obrazu přičte (blend): světlo se sčítá jako u projektorů.
-"""
+"""vrstvy obrazu, obraz je pole HEIGHT x WIDTH x 3 (RGB) v rozsahu 0..1"""
 
 import colorsys
 import math
+import random
+from dataclasses import dataclass
 
 import cv2
 import numpy as np
 
-from sirens.param import Adjustable, Choice, Param
+from sirens.param import Adjustable, Param, choice
 
-WIDTH, HEIGHT = 640, 360
-REACT = ("None", "Level", "Bass", "Mid", "High", "Beat")
+WIDTH = 640
+HEIGHT = 360
+CENTER = (WIDTH / 2, HEIGHT / 2)
+REACT_TO = ("None", "Level", "Bass", "Mid", "High", "Beat")
 
 
-def react_params(default: int):
+def reaction_params(react_to):
     return [
-        Choice("React to", REACT, default, help="Which part of the sound drives this layer."),
-        Param("Reaction", 0, 2, 1, help="How strongly it reacts."),
+        choice("React to", REACT_TO, default=REACT_TO.index(react_to),
+               help="Which part of the sound drives this layer."),
+        Param("Reaction", low=0, high=2, default=1, help="How strongly it reacts."),
     ]
 
 
-def colour_params(hue: float):
+def color_params(hue):
     return [
-        Param("Color", 0, 360, hue, "deg", help="Hue on the colour wheel (0 red, 120 green, 240 blue)."),
-        Param("Brightness", 0, 1, 0.9),
+        Param("Color", low=0, high=360, default=hue, unit="deg",
+              help="Hue on the colour wheel (0 red, 120 green, 240 blue)."),
+        Param("Brightness", low=0, high=1, default=0.9),
     ]
 
 
-def blend(canvas, layer8):
-    """Přičte 8bitovou vrstvu (0..255) k obrazu (0..1)."""
-    canvas += layer8.astype(np.float32) * (1 / 255)
-    return canvas
+def black_drawing():
+    """OpenCV umí vyhlazené čáry jen v 8bitovém obrázku (0..255), proto se tvary kreslí zvlášť"""
+    return np.zeros((HEIGHT, WIDTH, 3), dtype=np.uint8)
+
+
+def add_light(picture, drawing):
+    """kresba se k obrazu přičte, barvy se tak sčítají jako světla"""
+    return picture + drawing.astype(np.float32) / 255
 
 
 class Layer(Adjustable):
+    """jedna vrstva obrazu, apply dostane obraz a vrátí upravený"""
     NAME = ""
     IS_SOURCE = True
-    POST = False        # True: jen navrch výsledku, ne do paměti pro Feedback (viz Glow)
-    enabled = True      # vypnutou vrstvu painter přeskočí
 
-    def drive(self, f) -> float:
-        """Síla reakce na zvuk 0..2 podle "React to" a "Reaction" (None = 0)."""
-        source = REACT[round(self.settings["React to"])]
-        signal = {"None": 0.0, "Level": f.level, "Bass": f.bass, "Mid": f.mid,
-                  "High": f.high, "Beat": f.beat}[source]
-        return signal * self.settings["Reaction"]
+    def __init__(self):
+        super().__init__()
+        self.enabled = True
 
-    def colour(self, hue_shift: float = 0.0):
-        """Barva vrstvy pro OpenCV jako (R, G, B) 0..255."""
-        s = self.settings
-        r, g, b = colorsys.hsv_to_rgb((s["Color"] + hue_shift) % 360 / 360, 0.7, s["Brightness"])
-        return (r * 255, g * 255, b * 255)
-
-    def apply(self, canvas, f):
+    def apply(self, picture, sound):
         raise NotImplementedError
 
+    def reacts(self):
+        return self.get("React to") > 0
 
-# --- tvary ---
+    def reaction(self, sound):
+        """vybraná složka zvuku (0..1) krát Reaction (0..2)"""
+        strengths = {
+            "None": 0,
+            "Level": sound.level,
+            "Bass": sound.bass,
+            "Mid": sound.mid,
+            "High": sound.high,
+            "Beat": sound.beat,
+        }
+        react_to = REACT_TO[round(self.get("React to"))]
+        return strengths[react_to] * self.get("Reaction")
+
+    def color(self):
+        saturation = 0.7  # napevno, plná sytost je moc křiklavá
+        red, green, blue = colorsys.hsv_to_rgb(self.get("Color") / 360, saturation, self.get("Brightness"))
+        return red * 255, green * 255, blue * 255
+
 
 class RingLayer(Layer):
-    """Uzavřená křivka kolem středu: poloměr v každém úhlu dává spektrum."""
-
+    """uzavřená křivka kolem středu, její okraj se vlní podle spektra"""
     NAME = "Ring"
     PARAMS = [
-        *react_params(2),
-        Param("Size", 0.05, 0.5, 0.2, help="Radius as a part of the picture height."),
-        Param("Spectrum", 0, 1, 0.5, help="How much the outline follows the spectrum."),
-        *colour_params(200),
-        Param("Line", 1, 8, 2, "px", step=1),
+        *reaction_params("Bass"),
+        Param("Size", low=0.05, high=0.5, default=0.2, help="Radius as a part of the picture height."),
+        Param("Spectrum", low=0, high=1, default=0.5, help="How much the outline follows the spectrum."),
+        *color_params(hue=200),
+        Param("Line", low=1, high=8, default=2, unit="px", step=1),
     ]
 
-    def apply(self, canvas, f):
-        s = self.settings
-        levels = np.concatenate([f.spectrum, f.spectrum[::-1]])   # pravá půlka + zrcadlo vlevo
-        angles = np.linspace(0, 2 * np.pi, len(levels), endpoint=False) - np.pi / 2
-        radius = HEIGHT * (s["Size"] * (1 + 0.5 * self.drive(f)) + 0.25 * s["Spectrum"] * levels)
-        points = np.stack([WIDTH / 2 + radius * np.cos(angles),
-                           HEIGHT / 2 + radius * np.sin(angles)], axis=1).astype(np.int32)
-        layer = np.zeros_like(canvas, dtype=np.uint8)
-        cv2.polylines(layer, [points], True, self.colour(), round(s["Line"]), cv2.LINE_AA)
-        return blend(canvas, layer)
+    def apply(self, picture, sound):
+        # spektrum a za ním pozpátku, kruh je pak souměrný a navazuje
+        outline = np.concatenate([sound.spectrum, sound.spectrum[::-1]])
+        # zvuk kruh nafoukne, při Reaction 1 nejvíc o polovinu
+        size = self.get("Size") * (1 + 0.5 * self.reaction(sound))
+        radius = HEIGHT * (size + 0.25 * self.get("Spectrum") * outline)
+        # -pi/2 = začíná se nahoře, v obrázku roste y dolů
+        angles = np.linspace(0, 2 * np.pi, len(outline), endpoint=False) - np.pi / 2
+        x = WIDTH / 2 + radius * np.cos(angles)
+        y = HEIGHT / 2 + radius * np.sin(angles)
 
-
-class WaveLayer(Layer):
-    """Tvar zvukové vlny přes celou šířku (jako osciloskop)."""
-
-    NAME = "Wave"
-    PARAMS = [
-        *react_params(1),
-        Param("Height", 0, 1, 0.3, help="How tall the wave is drawn."),
-        Param("Position", 0, 1, 0.5, help="Vertical position (0 top, 1 bottom)."),
-        *colour_params(160),
-        Param("Line", 1, 8, 2, "px", step=1),
-    ]
-
-    def apply(self, canvas, f):
-        s = self.settings
-        if len(f.wave) < 2:
-            return canvas
-        x = np.linspace(0, WIDTH - 1, len(f.wave))
-        y = HEIGHT * s["Position"] - f.wave * HEIGHT * s["Height"] * (1 + self.drive(f))
         points = np.stack([x, y], axis=1).astype(np.int32)
-        layer = np.zeros_like(canvas, dtype=np.uint8)
-        cv2.polylines(layer, [points], False, self.colour(), round(s["Line"]), cv2.LINE_AA)
-        return blend(canvas, layer)
+        drawing = black_drawing()
+        cv2.polylines(drawing, [points], isClosed=True, color=self.color(),
+                      thickness=round(self.get("Line")), lineType=cv2.LINE_AA)
+        return add_light(picture, drawing)
 
 
-class BarsLayer(Layer):
-    """Sloupce spektra (hluboké tóny vlevo, vysoké vpravo)."""
+@dataclass
+class Particle:
+    """jedna částice: poloha v px, posun za snímek a jas 1 -> 0"""
+    x: float
+    y: float
+    speed_x: float
+    speed_y: float
+    brightness: float = 1
 
-    NAME = "Bars"
-    PARAMS = [
-        *react_params(0),
-        Param("Count", 8, 96, 48, step=1),
-        Param("Height", 0, 1, 0.5),
-        Choice("Place", ("Bottom", "Center"), 0, help="Grow from the bottom edge or both ways from the middle."),
-        *colour_params(280),
-    ]
-
-    def apply(self, canvas, f):
-        s = self.settings
-        count = round(s["Count"])
-        index = np.linspace(0, len(f.spectrum) - 1, count).astype(int)
-        heights = f.spectrum[index] * HEIGHT * s["Height"] * (1 + self.drive(f))
-        width = WIDTH / count
-        layer = np.zeros_like(canvas, dtype=np.uint8)
-        for i, h in enumerate(heights):
-            x0, x1 = int(i * width + 1), int((i + 1) * width - 1)
-            if s["Place"] < 0.5:
-                y0, y1 = int(HEIGHT - h), HEIGHT
-            else:
-                y0, y1 = int(HEIGHT / 2 - h / 2), int(HEIGHT / 2 + h / 2)
-            cv2.rectangle(layer, (x0, y0), (x1, y1), self.colour(i / count * 60), -1)
-        return blend(canvas, layer)
+    def move(self):
+        self.x += self.speed_x
+        self.y += self.speed_y
 
 
 class ParticlesLayer(Layer):
-    """Částice vyletují ze středu (hlavně při úderech) a pomalu hasnou."""
-
     NAME = "Particles"
-    MAX = 800
+    MAX_PARTICLES = 800
     PARAMS = [
-        *react_params(5),
-        Param("Amount", 0, 1, 0.5, help="How many particles are born."),
-        Param("Speed", 0.5, 10, 3, "px", help="How fast they fly (pixels per frame)."),
-        Param("Size", 1, 8, 2, "px", step=1),
-        Param("Life", 0.8, 0.99, 0.95, help="How slowly they fade out."),
-        *colour_params(30),
+        *reaction_params("Beat"),
+        Param("Amount", low=0, high=1, default=0.5, help="How many particles are born."),
+        Param("Speed", low=0.5, high=10, default=3, unit="px", help="How fast they fly (pixels per frame)."),
+        Param("Size", low=1, high=8, default=2, unit="px", step=1),
+        Param("Life", low=0.8, high=0.99, default=0.95, help="How slowly they fade out."),
+        *color_params(hue=30),
     ]
 
     def __init__(self):
         super().__init__()
-        self.pos = np.zeros((0, 2), dtype=np.float32)    # poloha každé částice
-        self.vel = np.zeros((0, 2), dtype=np.float32)    # rychlost (posun za snímek)
-        self.life = np.zeros(0, dtype=np.float32)        # jas 1 -> 0
+        self.particles = []
 
-    def apply(self, canvas, f):
-        s = self.settings
-        # nové částice: bez reakce stálý proud, s reakcí podle zvuku
-        drive = self.drive(f) if s["React to"] >= 1 else 0.5
-        born = min(int(s["Amount"] * 40 * drive), self.MAX - len(self.life))
-        if born > 0:
-            angle = np.random.uniform(0, 2 * np.pi, born)
-            speed = np.random.uniform(0.3, 1, born) * s["Speed"]
-            self.pos = np.vstack([self.pos, np.tile([WIDTH / 2, HEIGHT / 2], (born, 1))])
-            self.vel = np.vstack([self.vel, np.stack([np.cos(angle), np.sin(angle)], 1) * speed[:, None]])
-            self.life = np.concatenate([self.life, np.ones(born)])
-        # pohyb a stárnutí; vyhaslé zahodíme
-        self.pos = self.pos + self.vel
-        self.life = self.life * s["Life"]
-        alive = self.life > 0.05
-        self.pos, self.vel, self.life = self.pos[alive], self.vel[alive], self.life[alive]
+    def apply(self, picture, sound):
+        for _ in range(self.how_many_new(sound)):
+            self.particles.append(self.new_particle())
+        for particle in self.particles:
+            particle.move()
+            particle.brightness *= self.get("Life")
+        # pod 0.05 už částice není vidět
+        self.particles = [particle for particle in self.particles if particle.brightness > 0.05]
+        return add_light(picture, self.draw_particles())
 
-        layer = np.zeros_like(canvas, dtype=np.uint8)
-        r, g, b = self.colour()
-        size = round(s["Size"])
-        for (x, y), life in zip(self.pos, self.life):
-            cv2.circle(layer, (int(x), int(y)), size, (r * life, g * life, b * life), -1, cv2.LINE_AA)
-        return blend(canvas, layer)
+    def how_many_new(self, sound):
+        # bez reakce (None) tečou částice stálým proudem
+        strength = self.reaction(sound) if self.reacts() else 0.5
+        # 40 = nové částice za snímek při Amount i síle 1
+        wanted = int(40 * self.get("Amount") * strength)
+        free_places = self.MAX_PARTICLES - len(self.particles)
+        return min(wanted, free_places)
 
+    def new_particle(self):
+        angle = random.uniform(0, 2 * math.pi)
+        speed = random.uniform(0.3, 1) * self.get("Speed")
+        return Particle(*CENTER, speed_x=speed * math.cos(angle), speed_y=speed * math.sin(angle))
 
-class OrbitLayer(Layer):
-    """Kolečka obíhající kolem středu."""
+    def draw_particles(self):
+        drawing = black_drawing()
+        red, green, blue = self.color()
+        radius = round(self.get("Size"))
+        for particle in self.particles:
+            brightness = particle.brightness
+            cv2.circle(drawing, (int(particle.x), int(particle.y)), radius,
+                       color=(red * brightness, green * brightness, blue * brightness),
+                       thickness=cv2.FILLED, lineType=cv2.LINE_AA)
+        return drawing
 
-    NAME = "Orbit"
-    PARAMS = [
-        *react_params(1),
-        Param("Count", 1, 24, 6, step=1),
-        Param("Radius", 0, 0.5, 0.3, help="Size of the orbit as a part of the picture height."),
-        Param("Speed", -2, 2, 0.2, help="Turns per second (minus = the other way)."),
-        Param("Size", 1, 40, 8, "px"),
-        *colour_params(100),
-    ]
-
-    def apply(self, canvas, f):
-        s = self.settings
-        count = round(s["Count"])
-        drive = self.drive(f)
-        radius = s["Radius"] * HEIGHT * (1 + 0.5 * drive)
-        layer = np.zeros_like(canvas, dtype=np.uint8)
-        for i in range(count):
-            angle = f.time * s["Speed"] * 2 * math.pi + i * 2 * math.pi / count
-            x = WIDTH / 2 + radius * math.cos(angle)
-            y = HEIGHT / 2 + radius * math.sin(angle)
-            cv2.circle(layer, (int(x), int(y)), int(s["Size"] * (1 + drive)), self.colour(i * 15), -1, cv2.LINE_AA)
-        return blend(canvas, layer)
-
-
-# --- efekty ---
 
 class FeedbackLayer(Layer):
-    """Dozvuk obrazu: minulý snímek se zvětší, pootočí a ztmaví, nové tvary se kreslí přes něj.
+    """ozvěna obrazu: dosavadní obraz pootočí, zvětší nebo zmenší a ztmaví
 
-    Staré tvary tak odplouvají a hasnou jako v tunelu. Patří nahoru (první vrstva).
+    co je v seznamu pod Feedbackem, kreslí se přes něj, a za tvary tak zůstávají stopy
     """
-
     NAME = "Feedback"
     IS_SOURCE = False
     PARAMS = [
-        Param("Fade", 0.5, 0.99, 0.9, help="How long old frames stay (higher = longer trails)."),
-        Param("Zoom", 0.9, 1.1, 1.02, help="Above 1 old shapes fly outwards, below 1 inwards."),
-        Param("Spin", -5, 5, 0.5, "deg", help="Turn of the old frame every frame."),
-        *react_params(0),
+        Param("Fade", low=0.5, high=0.99, default=0.9,
+              help="How long old frames stay (higher = longer trails)."),
+        Param("Zoom", low=0.9, high=1.1, default=1.02,
+              help="Above 1 old shapes fly outwards, below 1 inwards."),
+        Param("Spin", low=-5, high=5, default=0.5, unit="deg", help="Turn of the old frame every frame."),
+        *reaction_params("None"),
     ]
 
-    def apply(self, canvas, f):
-        s = self.settings
-        zoom = s["Zoom"] + 0.05 * self.drive(f)
-        matrix = cv2.getRotationMatrix2D((WIDTH / 2, HEIGHT / 2), s["Spin"], zoom)
-        canvas = cv2.warpAffine(canvas, matrix, (WIDTH, HEIGHT))
-        return canvas * s["Fade"]
+    def apply(self, picture, sound):
+        # na zvuk reaguje jen přiblížení, 0.05 ho drží jemné
+        zoom = self.get("Zoom") + 0.05 * self.reaction(sound)
+        spin_and_zoom = cv2.getRotationMatrix2D(CENTER, self.get("Spin"), zoom)
+        return cv2.warpAffine(picture, spin_and_zoom, (WIDTH, HEIGHT)) * self.get("Fade")
 
 
 class MirrorLayer(Layer):
-    """Zrcadlení (vlastní operace s polem): jedna polovina obrazu se překlopí na druhou."""
-
     NAME = "Mirror"
     IS_SOURCE = False
-    PARAMS = [Choice("Mode", ("Left-right", "Top-bottom", "Both"), 0)]
+    MODES = ("Left-right", "Top-bottom", "Both")
+    PARAMS = [choice("Mode", MODES)]
 
-    def apply(self, canvas, f):
-        mode = round(self.settings["Mode"])
-        if mode in (0, 2):
-            canvas[:, WIDTH // 2:] = canvas[:, :WIDTH // 2][:, ::-1]    # levá půlka obráceně vpravo
-        if mode in (1, 2):
-            canvas[HEIGHT // 2:] = canvas[:HEIGHT // 2][::-1]          # horní půlka obráceně dole
-        return canvas
+    def apply(self, picture, sound):
+        mode = self.MODES[round(self.get("Mode"))]
+        picture = picture.copy()
+        if mode in ("Left-right", "Both"):
+            left_half = picture[:, :WIDTH // 2]
+            picture[:, WIDTH // 2:] = left_half[:, ::-1]
+        if mode in ("Top-bottom", "Both"):
+            top_half = picture[:HEIGHT // 2]
+            picture[HEIGHT // 2:] = top_half[::-1]
+        return picture
 
 
 class GlowLayer(Layer):
-    """Záře: rozmazaná kopie obrazu přičtená navrch, světlá místa svítí do okolí.
-
-    Záře se přidá jen k tomu, co se zobrazí, ne do paměti pro Feedback (POST):
-    jinak by se světlo každý snímek přičítalo znovu a obraz by během chvíle zbělal.
-    """
-
+    """rozmazaná záře kolem světlých míst, painter ji přičte až k hotovému obrazu"""
     NAME = "Glow"
     IS_SOURCE = False
-    POST = True
     PARAMS = [
-        Param("Amount", 0, 2, 0.8, help="Strength of the halo."),
-        Param("Radius", 1, 30, 10, "px", help="How far the halo reaches."),
-        *react_params(0),
+        Param("Amount", low=0, high=2, default=0.8, help="Strength of the halo."),
+        Param("Radius", low=1, high=30, default=10, unit="px", help="How far the halo reaches."),
+        *reaction_params("None"),
     ]
 
-    def halo(self, canvas, f):
-        """Obraz záře, který se přičte k výslednému snímku."""
-        s = self.settings
-        return cv2.GaussianBlur(canvas, (0, 0), s["Radius"]) * s["Amount"] * (1 + self.drive(f))
+    def halo(self, picture, sound):
+        return self.blur(picture) * self.get("Amount") * (1 + self.reaction(sound))
+
+    def blur(self, picture):
+        # velké rozmazání na 4x menším obrázku je mnohem rychlejší a vypadá skoro stejně
+        radius = self.get("Radius")
+        if radius < 4:
+            return cv2.GaussianBlur(picture, (0, 0), radius)
+        small = cv2.resize(picture, (WIDTH // 4, HEIGHT // 4), interpolation=cv2.INTER_AREA)
+        small = cv2.GaussianBlur(small, (0, 0), radius / 4)
+        return cv2.resize(small, (WIDTH, HEIGHT))
 
 
 class WarpLayer(Layer):
-    """Vlnění: každý pixel se vezme z místa posunutého o sinusovou vlnu (cv2.remap)."""
-
+    """vlnění: každý pixel se posune podle sinusovky"""
     NAME = "Warp"
     IS_SOURCE = False
     PARAMS = [
-        Param("Amount", 0, 40, 10, "px", help="How far pixels are moved."),
-        Param("Waves", 1, 10, 3, help="How many waves fit across the picture."),
-        Param("Speed", 0, 5, 1, help="How fast the waves move."),
-        *react_params(2),
+        Param("Amount", low=0, high=40, default=10, unit="px", help="How far pixels are moved."),
+        Param("Waves", low=1, high=10, default=3, help="How many waves fit across the picture."),
+        Param("Speed", low=0, high=5, default=1, help="How fast the waves move."),
+        *reaction_params("Bass"),
     ]
 
     def __init__(self):
         super().__init__()
-        self.xs, self.ys = np.meshgrid(np.arange(WIDTH, dtype=np.float32), np.arange(HEIGHT, dtype=np.float32))
+        columns = np.arange(WIDTH, dtype=np.float32)
+        rows = np.arange(HEIGHT, dtype=np.float32)
+        self.columns, self.rows = np.meshgrid(columns, rows)
 
-    def apply(self, canvas, f):
-        s = self.settings
-        amount = s["Amount"] * (1 + self.drive(f))
-        phase = f.time * s["Speed"]
-        dx = amount * np.sin(2 * np.pi * s["Waves"] * self.ys / HEIGHT + phase)
-        dy = amount * np.sin(2 * np.pi * s["Waves"] * self.xs / WIDTH + phase * 1.3)
-        return cv2.remap(canvas, self.xs + dx, self.ys + dy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
-
-
-class SplitLayer(Layer):
-    """Rozjetí barev: červená složka se posune doprava, modrá doleva (glitch)."""
-
-    NAME = "RGB Split"
-    IS_SOURCE = False
-    PARAMS = [Param("Shift", 0, 30, 4, "px"), *react_params(5)]
-
-    def apply(self, canvas, f):
-        shift = int(self.settings["Shift"] * (1 + 2 * self.drive(f)))
-        canvas[..., 0] = np.roll(canvas[..., 0], shift, axis=1)
-        canvas[..., 2] = np.roll(canvas[..., 2], -shift, axis=1)
-        return canvas
+    def apply(self, picture, sound):
+        amount = self.get("Amount") * (1 + self.reaction(sound))
+        wave_angle = 2 * np.pi * self.get("Waves")
+        time = sound.time * self.get("Speed")
+        # posun do stran záleží na řádku, nahoru a dolů na sloupci
+        # 1.3: obě vlny nejdou stejným krokem
+        moved_columns = self.columns + amount * np.sin(wave_angle * self.rows / HEIGHT + time)
+        moved_rows = self.rows + amount * np.sin(wave_angle * self.columns / WIDTH + 1.3 * time)
+        # remap vezme každý pixel z posunutého místa, za okrajem obraz zrcadlí, jinak jsou tam černé díry
+        return cv2.remap(picture, moved_columns.astype(np.float32), moved_rows.astype(np.float32),
+                         cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
 
 
-class PixelateLayer(Layer):
-    """Zhrubnutí: obraz se zmenší a zase zvětší bez vyhlazení, vzniknou čtverce."""
-
-    NAME = "Pixelate"
-    IS_SOURCE = False
-    PARAMS = [Param("Size", 1, 40, 8, "px", help="Size of one square."), *react_params(0)]
-
-    def apply(self, canvas, f):
-        size = max(1, int(self.settings["Size"] * (1 + self.drive(f))))
-        small = cv2.resize(canvas, (max(1, WIDTH // size), max(1, HEIGHT // size)), interpolation=cv2.INTER_AREA)
-        return cv2.resize(small, (WIDTH, HEIGHT), interpolation=cv2.INTER_NEAREST)
-
-
-class TintLayer(Layer):
-    """Přebarvení (vlastní operace): podle jasu pixelu barva mezi Dark a Light odstínem."""
-
-    NAME = "Tint"
-    IS_SOURCE = False
-    PARAMS = [
-        Param("Dark", 0, 360, 240, "deg", help="Hue for dark parts."),
-        Param("Light", 0, 360, 30, "deg", help="Hue for bright parts."),
-        Param("Amount", 0, 1, 1, help="0 = original colours, 1 = fully tinted."),
-    ]
-
-    def apply(self, canvas, f):
-        s = self.settings
-        dark = np.array(colorsys.hsv_to_rgb(s["Dark"] / 360, 0.8, 1), dtype=np.float32)
-        light = np.array(colorsys.hsv_to_rgb(s["Light"] / 360, 0.6, 1), dtype=np.float32)
-        lum = np.clip(canvas.mean(axis=2, keepdims=True), 0, 1)     # jas pixelu 0..1
-        tinted = (dark * (1 - lum) + light * lum) * lum              # odstín podle jasu, krát jas
-        return canvas * (1 - s["Amount"]) + tinted * s["Amount"]
-
-
-CATALOG = [RingLayer, WaveLayer, BarsLayer, ParticlesLayer, OrbitLayer,
-           FeedbackLayer, MirrorLayer, GlowLayer, WarpLayer, SplitLayer, PixelateLayer, TintLayer]
+ALL_LAYERS = [RingLayer, ParticlesLayer, FeedbackLayer, MirrorLayer, GlowLayer, WarpLayer]

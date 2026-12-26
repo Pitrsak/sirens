@@ -1,42 +1,56 @@
-"""Nastavitelné parametry: popis slideru a základ pro všechno, co slidery má.
+"""slidery a přepínače, okno je pro bloky, nástroje i vrstvy kreslí stejným kódem"""
 
-Bloky zvuku, obraz i světlo mají seznam PARAMS (jaké slidery ukázat) a hodnoty,
-které slidery mění. UI je pak umí vykreslit všechny stejně (Sidebar.add_params).
-"""
-
+import math
 from dataclasses import dataclass
 
 
 @dataclass
 class Param:
-    """Popis jednoho slideru."""
-    label: str           # popisek v pruhu, např. "Frequency"
-    lo: float            # nejmenší hodnota
-    hi: float            # největší hodnota
-    default: float       # počáteční hodnota (dvojklik na pruh ji vrátí)
-    unit: str = ""       # jednotka za číslem, např. "Hz"
-    log: bool = False    # logaritmický průběh (pro frekvence a časy)
-    help: str = ""       # krátké vysvětlení pod sliderem
-    step: float = 0      # > 0: slider skáče po krocích (např. 1 = celá čísla)
-    choices: tuple = ()  # místo slideru řada tlačítek; hodnota = pořadí vybrané možnosti
+    label: str
+    low: float
+    high: float
+    default: float
+    unit: str = ""
+    step: float = 0  # > 0 skáče po krocích, 0 = plynule
+    logarithmic: bool = False  # pro frekvence a časy, malé hodnoty jsou jemnější
+    choices: tuple = ()  # neprázdné = tlačítka, hodnota je index
+    help: str = ""
+
+    def position_of(self, value):
+        """kde na slideru je hodnota: 0 = levý kraj, 1 = pravý"""
+        # na logaritmické stupnici stejný posun násobí hodnotu stejným číslem
+        if self.logarithmic:
+            return math.log(value / self.low) / math.log(self.high / self.low)
+        return (value - self.low) / (self.high - self.low)
+
+    def value_at(self, position):
+        if self.logarithmic:
+            return self.low * (self.high / self.low) ** position
+        return self.low + position * (self.high - self.low)
+
+    def closest_allowed(self, value):
+        if self.step:
+            value = self.low + round((value - self.low) / self.step) * self.step
+        return min(self.high, max(self.low, value))
 
 
-def Choice(label: str, choices: tuple, default: int = 0, help: str = "") -> Param:
-    """Parametr s pevnými možnostmi, např. tvar vlny Sine / Saw / Square."""
-    return Param(label, 0, len(choices) - 1, default, step=1, help=help, choices=choices)
+def choice(label, choices, default=0, help=""):
+    return Param(label, low=0, high=len(choices) - 1, default=default, step=1, choices=choices, help=help)
 
 
 class Adjustable:
-    """Něco, co se ovládá slidery: PARAMS a jejich aktuální hodnoty."""
-
-    PARAMS: list[Param] = []
+    PARAMS = []
 
     def __init__(self):
-        self.settings = {p.label: p.default for p in self.PARAMS}
-        self.automation = {}    # popisek -> {takt: hodnota}, viz song.py
+        self.settings = {param.label: param.default for param in self.PARAMS}
 
-    def get(self, label: str) -> float:
+    def get(self, label):
         return self.settings[label]
 
-    def set(self, label: str, value: float):
+    def set(self, label, value):
         self.settings[label] = value
+
+    def load_settings(self, saved):
+        for param in self.PARAMS:
+            if param.label in saved:
+                self.set(param.label, saved[param.label])

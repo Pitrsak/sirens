@@ -1,4 +1,4 @@
-"""Spuštění aplikace Sirens."""
+"""spouští aplikaci (python main.py)"""
 
 from sirens.__main__ import main
 

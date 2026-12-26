@@ -1,198 +1,127 @@
-"""Osciloskop a spektrum, kreslené přes wx.GraphicsContext.
-
-Obě okna mají stejný rámeček (zaoblený, tenký okraj, nadpis vlevo nahoře,
-údaj vpravo nahoře); liší se jen tím, co nakreslí dovnitř.
-"""
+"""osciloskop, spektrum a náhled obrazu"""
 
 import math
 
 import wx
 
+from sirens.audio.analyzer import SILENCE_DB
 from sirens.ui import theme
+from sirens.ui.canvas import Canvas
 
-MARGIN = 14        # odsazení grafu od okraje rámečku
-TOP = 34           # místo nahoře pro nadpis
-F_MIN, F_MAX = 20.0, 20000.0   # rozsah frekvenční osy spektra (slyšitelné pásmo)
-DB_MIN = -90.0                 # spodní okraj osy dB
+MARGIN = 14
+TOP = 34
+LOWEST_HZ = 20
+HIGHEST_HZ = 20000
 
 
-class GraphView(wx.Panel):
-    def __init__(self, parent, title: str):
-        super().__init__(parent)
-        self.title = title.upper()
-        self.info = ""     # text vpravo nahoře (špička, frekvence, ...)
-        self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
-        self.Bind(wx.EVT_PAINT, self._on_paint)
-        self.Bind(wx.EVT_SIZE, lambda e: self.Refresh())
+class GraphView(Canvas):
+    TITLE = ""
+    info = ""
 
-    def _on_paint(self, event):
-        dc = wx.AutoBufferedPaintDC(self)
-        dc.SetBackground(wx.Brush(theme.BACKGROUND))
-        dc.Clear()
-        gc = wx.GraphicsContext.Create(dc)
-        w, h = self.GetClientSize()
+    def draw(self, pen, width, height):
+        pen.framed_box(0, 0, width, height, theme.VIEWPORT, theme.BORDER, radius=12)
+        pen.caption(self.TITLE, MARGIN, 18)
+        pen.text(self.info, width - MARGIN, 18, theme.TEXT_MUTED, size=10, align="right")
+        self.left, self.right = MARGIN, width - MARGIN
+        self.top, self.bottom = TOP, height - MARGIN
+        self.draw_content(pen)
 
-        gc.SetPen(wx.Pen(theme.BORDER, 1))
-        gc.SetBrush(wx.Brush(theme.VIEWPORT))
-        gc.DrawRoundedRectangle(0.5, 0.5, w - 1, h - 1, 12)
-
-        gc.SetFont(theme.font(9, bold=True), theme.TEXT_MUTED)
-        theme.draw_spaced(gc, self.title, MARGIN, 12)
-        gc.SetFont(theme.font(10), theme.TEXT_MUTED)
-        tw, _ = gc.GetTextExtent(self.info)
-        gc.DrawText(self.info, w - MARGIN - tw, 12)
-
-        # vnitřní plocha grafu
-        self.draw(gc, MARGIN, TOP, w - 2 * MARGIN, h - TOP - MARGIN)
-
-    def draw(self, gc, x, y, w, h):
-        """Přepíše podtřída: nakreslí obsah do obdélníku x, y, w, h."""
+    def draw_content(self, pen):
+        pass
 
 
 class ScopeView(GraphView):
-    """Tvar vlny v čase. Svisle -1..1, vodorovně SCOPE_VIEW vzorků."""
+    TITLE = "Scope"
+    samples = ()
+    duration_ms = 0
 
-    def __init__(self, parent):
-        super().__init__(parent, "Scope")
-        self.samples = []
-        self.duration_ms = 0.0
-
-    def show(self, samples, duration_ms: float, peak_db: float):
+    def show(self, samples, sample_rate, peak_db):
         self.samples = samples
-        self.duration_ms = duration_ms
-        clip = "  CLIP" if peak_db > -0.1 else ""
-        level = f"peak {peak_db:5.1f} dB" if peak_db > DB_MIN else "silence"
-        self.info = f"{level}   {duration_ms:.1f} ms{clip}"
-        self.Refresh(False)
+        self.duration_ms = 1000 * len(samples) / sample_rate
+        level = f"peak {peak_db:.1f} dB" if peak_db > SILENCE_DB else "silence"
+        # měřeno před Masterem, varuje před ořezem při plné hlasitosti
+        warning = "   CLIP" if peak_db > -0.1 else ""
+        self.info = f"{level}   {self.duration_ms:.1f} ms{warning}"
+        self.redraw()
 
-    def draw(self, gc, x, y, w, h):
-        mid = y + h / 2
-        scale = h / 2 * 0.9        # amplituda 1.0 = 90 % poloviny výšky
+    def y_of(self, value):
+        middle = (self.top + self.bottom) / 2
+        half_height = (self.bottom - self.top) / 2
+        value = max(-1, min(1, value))
+        return middle - value * half_height * 0.9  # 0.9 nechá kousek místa nahoře a dole
 
-        # mřížka: vodorovně 0, +-0.5, +-1; svisle každou milisekundu
-        gc.SetPen(wx.Pen(theme.GRID, 1))
-        for level in (-1, -0.5, 0.5, 1):
-            gc.StrokeLine(x, mid - level * scale, x + w, mid - level * scale)
-        if self.duration_ms > 0:
-            for ms in range(1, int(self.duration_ms) + 1):
-                px = x + w * ms / self.duration_ms
-                gc.StrokeLine(px, y, px, y + h)
-        gc.SetPen(wx.Pen(theme.BORDER, 1))
-        gc.StrokeLine(x, mid, x + w, mid)
+    def x_of(self, ms):
+        return self.left + (self.right - self.left) * ms / self.duration_ms
 
-        n = len(self.samples)
-        if n < 2:
-            return
-        path = gc.CreatePath()
-        for i, s in enumerate(self.samples):
-            px = x + w * i / (n - 1)
-            py = mid - max(-1.1, min(1.1, float(s))) * scale
-            if i == 0:
-                path.MoveToPoint(px, py)
-            else:
-                path.AddLineToPoint(px, py)
-        gc.SetPen(wx.Pen(theme.ACCENT, 2))
-        gc.StrokePath(path)
+    def draw_content(self, pen):
+        for value in (-1, -0.5, 0.5, 1):
+            pen.line(self.left, self.y_of(value), self.right, self.y_of(value), theme.GRID)
+        for ms in range(1, int(self.duration_ms) + 1):
+            pen.line(self.x_of(ms), self.top, self.x_of(ms), self.bottom, theme.GRID)
+        pen.line(self.left, self.y_of(0), self.right, self.y_of(0), theme.BORDER)
+        if len(self.samples) > 1:
+            ms_per_sample = self.duration_ms / len(self.samples)
+            points = [(self.x_of(i * ms_per_sample), self.y_of(value))
+                      for i, value in enumerate(self.samples)]
+            pen.curve(points, theme.ACCENT)
 
 
 class SpectrumView(GraphView):
-    """Spektrum: vodorovně frekvence (logaritmicky 20 Hz - 20 kHz), svisle dB."""
-
-    def __init__(self, parent):
-        super().__init__(parent, "Spectrum")
-        self.freqs, self.levels = [], []
+    TITLE = "Spectrum"
+    freqs = ()
+    levels_db = ()
 
     def show(self, freqs, levels_db, peak_hz):
-        self.freqs, self.levels = freqs, levels_db
+        self.freqs = freqs
+        self.levels_db = levels_db
         self.info = f"strongest {peak_hz:.1f} Hz" if peak_hz else "silence"
-        self.Refresh(False)
+        self.redraw()
 
-    @staticmethod
-    def _x_of(freq, x, w):
-        """Logaritmická osa: každá dekáda (20-200, 200-2000, ...) má stejnou šířku."""
-        return x + w * math.log(freq / F_MIN) / math.log(F_MAX / F_MIN)
+    def x_of(self, hz):
+        # logaritmická osa, každá oktáva je stejně široká, tak jak ji slyšíme
+        position = math.log(hz / LOWEST_HZ) / math.log(HIGHEST_HZ / LOWEST_HZ)
+        return self.left + (self.right - self.left) * position
 
-    def draw(self, gc, x, y, w, h):
-        y_of = lambda db: y + h * (db / DB_MIN)    # 0 dB nahoře, DB_MIN dole
+    def y_of(self, db):
+        db = max(SILENCE_DB, min(0, db))
+        return self.top + (self.bottom - self.top) * db / SILENCE_DB
 
-        # mřížka s popisky: frekvence dole, dB vlevo
-        gc.SetFont(theme.font(9), theme.TEXT_DIM)
-        for freq, label in ((50, ""), (100, "100"), (200, ""), (500, ""), (1000, "1k"),
-                            (2000, ""), (5000, ""), (10000, "10k")):
-            px = self._x_of(freq, x, w)
-            gc.SetPen(wx.Pen(theme.BORDER if label else theme.GRID, 1))
-            gc.StrokeLine(px, y, px, y + h)
-            if label:
-                gc.DrawText(label, px + 3, y + h - 14)
+    def draw_content(self, pen):
+        self.draw_grid(pen)
+        points = [(self.x_of(hz), self.y_of(db)) for hz, db in zip(self.freqs, self.levels_db)
+                  if LOWEST_HZ <= hz <= HIGHEST_HZ]
+        if points:
+            first_x, last_x = points[0][0], points[-1][0]
+            area = [(first_x, self.bottom)] + points + [(last_x, self.bottom)]
+            pen.filled_shape(area, theme.see_through(theme.ACCENT, 18))
+            pen.curve(points, theme.ACCENT, width=1.5)
+
+    def draw_grid(self, pen):
+        for hz in (50, 200, 500, 2000, 5000):
+            pen.line(self.x_of(hz), self.top, self.x_of(hz), self.bottom, theme.GRID)
+        for hz, text in ((100, "100"), (1000, "1k"), (10000, "10k")):
+            pen.line(self.x_of(hz), self.top, self.x_of(hz), self.bottom, theme.BORDER)
+            pen.text(text, self.x_of(hz) + 3, self.bottom - 8, theme.TEXT_DIM, size=9)
         for db in (-20, -40, -60, -80):
-            gc.SetPen(wx.Pen(theme.GRID, 1))
-            gc.StrokeLine(x, y_of(db), x + w, y_of(db))
-            gc.DrawText(f"{db}", x + 3, y_of(db) + 2)
-
-        if len(self.levels) < 2:
-            return
-        # body křivky; koš k=0 (stejnosměrná složka) a vše pod 20 Hz vynecháme
-        points = [(self._x_of(f, x, w), y_of(max(DB_MIN, min(0.0, float(db)))))
-                  for f, db in zip(self.freqs, self.levels) if F_MIN <= f <= F_MAX]
-        if len(points) < 2:
-            return
-        line = gc.CreatePath()
-        line.MoveToPoint(*points[0])
-        for point in points[1:]:
-            line.AddLineToPoint(*point)
-        # výplň = stejná křivka uzavřená dolů k ose
-        area = gc.CreatePath()
-        area.AddPath(line)
-        area.AddLineToPoint(points[-1][0], y + h)
-        area.AddLineToPoint(points[0][0], y + h)
-        area.CloseSubpath()
-
-        gc.SetPen(wx.TRANSPARENT_PEN)
-        gc.SetBrush(wx.Brush(wx.Colour(255, 255, 255, 18)))   # jemná výplň pod křivkou
-        gc.FillPath(area)
-        gc.SetPen(gc.CreatePen(wx.GraphicsPenInfo(theme.ACCENT).Width(1.5)))   # wx.Pen umí jen celé pixely
-        gc.StrokePath(line)
+            pen.line(self.left, self.y_of(db), self.right, self.y_of(db), theme.GRID)
+            pen.text(str(db), self.left + 3, self.y_of(db) + 8, theme.TEXT_DIM, size=9)
 
 
-class VisualView(GraphView):
-    """Obraz z Painteru, zvětšený do rámečku se zachováním poměru stran."""
-
-    def __init__(self, parent):
-        super().__init__(parent, "Visual")
-        self.bitmap = None
-
-    def show(self, image):
-        """image: pole výška x šířka x 3 (RGB, 0..255) z Painter.render()."""
-        height, width = image.shape[:2]
-        self.bitmap = wx.Bitmap.FromBuffer(width, height, image)
-        self.info = f"{width} x {height}"
-        self.Refresh(False)
-
-    def draw(self, gc, x, y, w, h):
-        if self.bitmap is None:
-            return
-        bw, bh = self.bitmap.GetSize()
-        scale = min(w / bw, h / bh)          # celý obraz se musí vejít
-        dw, dh = bw * scale, bh * scale
-        gc.DrawBitmap(self.bitmap, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh)
+def to_bitmap(picture):
+    # FromBuffer bere přímo pole RGB bajtů (výška x šířka x 3)
+    height, width, _ = picture.shape
+    return wx.Bitmap.FromBuffer(width, height, picture)
 
 
-class LightView(GraphView):
-    """Náhled světla: kruh v barvě, kterou světlo právě svítí, a hodnoty R, G, B."""
+class PictureView(GraphView):
+    TITLE = "Visual"
+    bitmap = None
 
-    def __init__(self, parent):
-        super().__init__(parent, "Light")
-        self.rgb = (0, 0, 0)
+    def show(self, picture):
+        self.bitmap = to_bitmap(picture)
+        self.info = f"{self.bitmap.Width} x {self.bitmap.Height}"
+        self.redraw()
 
-    def show(self, rgb, address: int):
-        self.rgb = tuple(rgb)
-        r, g, b = self.rgb
-        self.info = f"R {r}   G {g}   B {b}   channels {address}-{address + 2}"
-        self.Refresh(False)
-
-    def draw(self, gc, x, y, w, h):
-        radius = min(w, h) * 0.35
-        cx, cy = x + w / 2, y + h / 2
-        gc.SetPen(wx.Pen(theme.BORDER, 1))
-        gc.SetBrush(wx.Brush(wx.Colour(*self.rgb)))
-        gc.DrawEllipse(cx - radius, cy - radius, 2 * radius, 2 * radius)
+    def draw_content(self, pen):
+        if self.bitmap:
+            pen.picture(self.bitmap, self.left, self.top, self.right - self.left, self.bottom - self.top)

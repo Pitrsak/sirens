@@ -1,0 +1,56 @@
+{
+  "instrument": {
+    "Attack": 0.08,
+    "Decay": 0.2,
+    "Sustain": 0.9,
+    "Release": 0.25,
+    "Volume": 0.2
+  },
+  "blocks": [
+    {
+      "block": "Oscillator",
+      "values": {
+        "Wave": 3,
+        "Octave": 0,
+        "Detune": 0,
+        "Pitch drop": 0,
+        "Drop time": 0.06,
+        "Brightness": 1,
+        "Level": 0.8
+      },
+      "extra": {},
+      "enabled": true
+    },
+    {
+      "block": "Noise",
+      "values": {
+        "Level": 0.05
+      },
+      "extra": {},
+      "enabled": true
+    },
+    {
+      "block": "Filter",
+      "values": {
+        "Mode": 0,
+        "Cutoff": 2500,
+        "Resonance": 1,
+        "Envelope": 0,
+        "Wobble": 0,
+        "Wobble rate": 2
+      },
+      "extra": {},
+      "enabled": true
+    },
+    {
+      "block": "Reverb",
+      "values": {
+        "Size": 0.9,
+        "Damping": 0.5,
+        "Mix": 0.4
+      },
+      "extra": {},
+      "enabled": true
+    }
+  ]
+}
