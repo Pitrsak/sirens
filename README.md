@@ -11,7 +11,7 @@ a obraz, který na hudbu reaguje.
 - **Visual:** obraz složený z vrstev (tvary a efekty), které reagují na zvuk. Lze i přes celou obrazovku.
 
 Zvuk stopy jde uložit jako preset (**Preset: Save / Load** na záložce Sound), presety jsou
-v `assets/presets/` po složkách (drums, bass, synth, keys). Hotové písně jsou v `assets/songs/`.
+v `assets/presets/` po složkách (drums, bass, synth, keys, winds, strings). Hotové písně jsou v `assets/songs/`.
 
 Práce se ukládá sama (autosave) a otevře se při dalším spuštění; **Save / Open** ukládá do souboru.
 
