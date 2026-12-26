@@ -88,7 +88,8 @@ export class Audio {
         ...(now.notes !== old?.notes && { patterns, arrangement }),
       };
     });
-    this.send({ type: "sync", json: encode({ tempo: song.tempo, bars: song.bars, tracks }), tracks: tracks.length });
+    const { tempo, beats, unit, bars } = song;
+    this.send({ type: "sync", json: encode({ tempo, beats, unit, bars, tracks }), tracks: tracks.length });
     this.sendSamples(song.tracks);
   }
 

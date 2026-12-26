@@ -56,6 +56,18 @@ There is no limit. With everything playing at once, a Raspberry Pi 5 manages abo
 - Song tab: **+** adds a pattern (A to Z, then AA, AB, ...). They can have a name and up to 16 bars.
 - Drag the bar numbers (or Shift + wheel) to scroll a long pattern. The wheel over the track names scrolls the tracks.
 
+## Time signature
+
+Song tab, under Tempo: 3/4 (a waltz), 4/4, 7/8, 12/8, ..., or **Other** for any with 1 to 32 beats of half, quarter,
+eighth or 16th notes. It is the same for the whole song. The bars of the patterns and the timeline, the count-in and the
+metronome follow it; the tempo always counts quarter notes.
+
+- Every note stays where it is in its bar when it changes. Shorter bars have no room for their end; when there are
+  notes, it asks before it removes them.
+- Grids that do not split the beats evenly are not offered, e.g. 8th triplets in 7/8. A pattern that has one gets a
+  finer one, with the notes at the same places.
+- In the file 7/8 is `"beats": 7, "unit": 8`; without them the song is in 4/4. `grid` is the steps in a whole note.
+
 ## Writing notes
 
 - **Draw:** click adds a note, click on a note deletes it. Drag a note to move it, its right end to change its length.
@@ -110,6 +122,7 @@ Render a song without a browser: `target/release/render ../assets/songs/sanctifi
 - The new visual layers. The Python app opens such a song too, but leaves these layers out.
 - More than 8 tracks, patterns behind H or longer than 4 bars, and the mixer. The Python app ignores the mixer and
   the tracks above 8; a song that uses patterns behind H does not play there.
+- Time signatures. The Python app plays every song in 4/4, so a waltz sounds wrong there.
 - Dragging a note moves it. In the Python app a press on a note deletes it at once.
 - Mute works at once and also silences notes played by hand. Before, sounding notes finished first.
 - Loud songs go through the limiter instead of being cut off, so they can come out louder and cleaner.

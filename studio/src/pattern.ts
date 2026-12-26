@@ -7,7 +7,8 @@
 
 import { recorder } from "./recorder";
 import {
-  BEATS_PER_BAR, PATTERN_BARS, TICKS_PER_BAR, VIEW_ROWS as ROWS, noteAt, noteName, putNotes, showPitch, stepsOf, type Note,
+  PATTERN_BARS, VIEW_ROWS as ROWS, noteAt, noteName, putNotes, showPitch, stepsOf, stepsPerBar, ticksPerBar, ticksPerBeat,
+  ticksPerStep, type Note,
 } from "./song";
 import { app } from "./state";
 import { drag, h, option, touch, wheelSteps } from "./ui";
@@ -19,8 +20,8 @@ const VEL_H = 44;
 const VEL_GAP = 6;
 const MIN_BAR_W = 160;
 const MIN_STEP_W = 5;
+const LABEL_GAP = 30; // the least room for the number of a beat
 const BLACK = [1, 3, 6, 8, 10];
-const TICKS_PER_BEAT = TICKS_PER_BAR / BEATS_PER_BAR;
 // the right end of a note, which makes it longer: this much inside (at most a third of it) and outside
 const END_IN = touch ? 12 : 7;
 const END_OUT = touch ? 12 : 0;
@@ -140,6 +141,16 @@ export class PatternView extends View {
     return app.track.patterns[app.track.current];
   }
 
+  /** Steps in a bar of the pattern. */
+  private get perBar() {
+    return stepsPerBar(this.pattern, app.song);
+  }
+
+  /** Steps in the whole pattern. */
+  private get steps() {
+    return stepsOf(this.pattern, app.song);
+  }
+
   private scroll(rows: number) {
     app.track.view_low = clamp(app.track.view_low + rows, 0, 127 - ROWS);
     app.version++;
@@ -152,8 +163,7 @@ export class PatternView extends View {
   }
 
   private get barW() {
-    const { bars, grid } = this.pattern;
-    return Math.max((this.w - LABEL_W) / bars, MIN_BAR_W, grid * MIN_STEP_W);
+    return Math.max((this.w - LABEL_W) / this.pattern.bars, MIN_BAR_W, this.perBar * MIN_STEP_W);
   }
 
   private get velTop() {
@@ -161,13 +171,13 @@ export class PatternView extends View {
   }
 
   private cell(): [number, number] {
-    return [this.barW / this.pattern.grid, (this.velTop - VEL_GAP - HEADER_H) / ROWS];
+    return [this.barW / this.perBar, (this.velTop - VEL_GAP - HEADER_H) / ROWS];
   }
 
   /** A place in steps and pitches, with fractions. */
   private at(x: number, y: number): [number, number] {
     const [cellW, cellH] = this.cell();
-    return [(x - LABEL_W) / cellW + this.left * this.pattern.grid, app.track.view_low + ROWS - (y - HEADER_H) / cellH];
+    return [(x - LABEL_W) / cellW + this.left * this.perBar, app.track.view_low + ROWS - (y - HEADER_H) / cellH];
   }
 
   /** The note at a place on the canvas, and whether it is its right end. */
@@ -202,7 +212,7 @@ export class PatternView extends View {
     const { pattern } = this;
     const { shift, copy } = this.held;
     const [step, pitch] = this.at(x, y);
-    if (pitch < app.track.view_low || step >= stepsOf(pattern)) return false;
+    if (pitch < app.track.view_low || step >= this.steps) return false;
     // a tap means exactly the place under the finger, the wider end is only for dragging
     const found = this.find(x, y, tap ? 0 : END_OUT);
     if (found) {
@@ -241,7 +251,7 @@ export class PatternView extends View {
       this.grab = {
         kind: "length", note, x: note[0] + 0.5, y: pitch, notes: [note], rest: pattern.notes, onclick: () => {}, last: "0 0",
       };
-      putNotes(pattern, pattern.notes, [note]);
+      putNotes(pattern, pattern.notes, [note], app.song);
       this.preview(note[1]);
       this.changed();
     }
@@ -268,7 +278,7 @@ export class PatternView extends View {
     if (grab.kind === "length") {
       rows = 0;
     } else {
-      steps = clamp(steps, -least(notes, 0), stepsOf(this.pattern) - 1 - most(notes, 0));
+      steps = clamp(steps, -least(notes, 0), this.steps - 1 - most(notes, 0));
       rows = clamp(rows, -least(notes, 1), 127 - most(notes, 1));
     }
     const now = `${steps} ${rows}`;
@@ -295,7 +305,7 @@ export class PatternView extends View {
   /** `rest` and the changed `notes` become the pattern; the notes stay selected. */
   private put(rest: Note[], notes: Note[], steps: number, rows: number, longer: number) {
     this.selection = new Set(putNotes(this.pattern, rest, notes.map(([step, pitch, length, velocity]) =>
-      [step + steps, pitch + rows, Math.max(1, length + longer), velocity])));
+      [step + steps, pitch + rows, Math.max(1, length + longer), velocity]), app.song));
     this.changed();
   }
 
@@ -335,7 +345,7 @@ export class PatternView extends View {
   private nudge(steps: number, rows: number, longer = 0) {
     const { selected, pattern } = this;
     const notes = [...selected];
-    if (least(notes, 0) + steps < 0 || most(notes, 0) + steps >= stepsOf(pattern) ||
+    if (least(notes, 0) + steps < 0 || most(notes, 0) + steps >= this.steps ||
       least(notes, 1) + rows < 0 || most(notes, 1) + rows > 127) return;
     this.put(pattern.notes.filter((n) => !selected.has(n)), notes, steps, rows, longer);
     this.reveal();
@@ -356,7 +366,7 @@ export class PatternView extends View {
 
   /** The selected notes with times in ticks. */
   private get taken(): Note[] {
-    const size = TICKS_PER_BAR / this.pattern.grid;
+    const size = ticksPerStep(this.pattern);
     return [...this.selected].map(([step, pitch, length, velocity]) => [step * size, pitch, length * size, velocity]);
   }
 
@@ -370,10 +380,11 @@ export class PatternView extends View {
   private paste() {
     if (!clipboard.length) return;
     const { pattern } = this;
-    const size = TICKS_PER_BAR / pattern.grid;
+    const size = ticksPerStep(pattern);
     const first = least(clipboard, 0);
     // from a later bar than this pattern has
-    let shift = first >= pattern.bars * TICKS_PER_BAR ? -Math.floor(first / TICKS_PER_BAR) * TICKS_PER_BAR : 0;
+    const bar = ticksPerBar(app.song);
+    let shift = first >= pattern.bars * bar ? -Math.floor(first / bar) * bar : 0;
     const there = () => clipboard.every(([tick, pitch]) =>
       pattern.notes.some((n) => n[1] === pitch && n[0] === Math.round((tick + shift) / size)));
     while (there()) shift += span(clipboard);
@@ -387,13 +398,13 @@ export class PatternView extends View {
 
   /** Adds notes given in ticks and selects them. The pattern gets longer when they need it. */
   private lay(ticks: Note[], shift: number) {
-    const { pattern } = this;
-    const size = TICKS_PER_BAR / pattern.grid;
+    const { pattern, perBar } = this;
+    const size = ticksPerStep(pattern);
     const notes = ticks.map(([tick, pitch, length, velocity]): Note =>
       [Math.round((tick + shift) / size), pitch, Math.max(1, Math.round(length / size)), velocity]);
     const longest = PATTERN_BARS[PATTERN_BARS.length - 1];
-    if (least(notes, 0) >= longest * pattern.grid) return;
-    const bars = PATTERN_BARS.find((n) => n * pattern.grid > most(notes, 0)) ?? longest;
+    if (least(notes, 0) >= longest * perBar) return;
+    const bars = PATTERN_BARS.find((n) => n * perBar > most(notes, 0)) ?? longest;
     const longer = bars > pattern.bars;
     if (longer) pattern.bars = bars;
     this.put(pattern.notes, notes, 0, 0, 0);
@@ -404,10 +415,10 @@ export class PatternView extends View {
   /** Scrolls to the selected notes when none of them is in view. */
   private reveal() {
     const notes = [...this.selection];
-    const { grid } = this.pattern;
+    const { perBar } = this;
     const right = this.left + (this.w - LABEL_W) / this.barW;
-    if (!notes.some(([step]) => step >= this.left * grid && step < right * grid)) {
-      this.scrollTo(Math.floor(least(notes, 0) / grid));
+    if (!notes.some(([step]) => step >= this.left * perBar && step < right * perBar)) {
+      this.scrollTo(Math.floor(least(notes, 0) / perBar));
     }
     const { view_low } = app.track;
     if (!notes.some(([, pitch]) => pitch >= view_low && pitch < view_low + ROWS)) showPitch(app.track, notes[0][1]);
@@ -431,7 +442,7 @@ export class PatternView extends View {
 
   protected draw(g: Context) {
     this.showTools();
-    const { w, h, pattern, velTop, barW, selected, frame } = this;
+    const { w, h, pattern, velTop, barW, perBar, steps, selected, frame } = this;
     const shown = (w - LABEL_W) / barW; // bars
     this.left = Math.max(0, Math.min(this.left, pattern.bars - shown));
     const [cellW, cellH] = this.cell();
@@ -466,22 +477,26 @@ export class PatternView extends View {
     g.clip();
 
     // columns: steps faint, beats stronger, bars strongest
-    const perBeat = pattern.grid / BEATS_PER_BAR;
+    const { beats, unit } = app.song;
+    const perBeat = pattern.grid / unit;
+    const labelled = Math.ceil(LABEL_GAP / (perBeat * cellW)); // every how many beats there is room for a number
     const every = pattern.grid === 48 ? 3 : 1; // the fine grid only shows 16ths, all lines would be grey mush
-    for (let step = 0; step <= stepsOf(pattern); step += every) {
+    for (let step = 0; step <= steps; step += every) {
       const x = origin + step * cellW;
       if (x < LABEL_W - barW || x > w) continue;
-      const colour = step % pattern.grid === 0 ? COLOR.dim : step % perBeat === 0 ? COLOR.border : COLOR.grid;
+      const colour = step % perBar === 0 ? COLOR.dim : step % perBeat === 0 ? COLOR.border : COLOR.grid;
       line(g, x, HEADER_H, x, bottom, colour);
       line(g, x, velTop, x, h, colour);
-      if (step % perBeat === 0 && step < stepsOf(pattern)) {
+      if (step % perBeat === 0 && step < steps) {
         const beat = step / perBeat;
-        drawText(g, `${Math.floor(beat / BEATS_PER_BAR) + 1}.${(beat % BEATS_PER_BAR) + 1}`, x + 3, 3, COLOR.dim);
+        const inBar = beat % beats;
+        const fits = inBar === 0 || (inBar % labelled === 0 && beats - inBar >= labelled);
+        if (fits) drawText(g, `${Math.floor(beat / beats) + 1}.${inBar + 1}`, x + 3, 3, COLOR.dim);
       }
     }
     const playing = app.playing && app.mode === "Loop" && app.tick >= 0;
     if (playing) {
-      const step = Math.floor(app.tick / (TICKS_PER_BAR / pattern.grid)) % stepsOf(pattern);
+      const step = Math.floor(app.tick / ticksPerStep(pattern)) % steps;
       g.fillStyle = recorder.on ? "rgb(244 63 94 / 30%)" : "rgb(255 255 255 / 10%)";
       g.fillRect(origin + step * cellW, HEADER_H, cellW, h - HEADER_H);
     }
@@ -534,7 +549,7 @@ export class PatternView extends View {
       g.fillRect(LABEL_W + this.left * scale, 0, shown * scale, 2);
       if (playing) {
         g.fillStyle = COLOR.accent;
-        g.fillRect(LABEL_W + ((app.tick / TICKS_PER_BAR) % pattern.bars) * scale - 1, 0, 3, 2);
+        g.fillRect(LABEL_W + ((app.tick / ticksPerBar(app.song)) % pattern.bars) * scale - 1, 0, 3, 2);
       }
     }
     g.restore();
@@ -544,6 +559,7 @@ export class PatternView extends View {
 /** How much further a copy goes: whole beats, from one bar up whole bars. */
 function span(ticks: Note[]) {
   const length = Math.max(...ticks.map((n) => n[0] + n[2])) - least(ticks, 0);
-  const unit = length > TICKS_PER_BAR ? TICKS_PER_BAR : TICKS_PER_BEAT;
+  const bar = ticksPerBar(app.song);
+  const unit = length > bar ? bar : ticksPerBeat(app.song);
   return Math.ceil(length / unit) * unit;
 }

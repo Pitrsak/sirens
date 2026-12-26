@@ -227,7 +227,7 @@ canvas { display: block; }
 .chips .option { flex: none; min-width: 34px; max-width: 150px; height: 26px; margin: 0; padding: 0 9px; overflow: hidden; text-overflow: ellipsis; }
 
 .field { display: flex; align-items: center; margin-top: 12px; color: var(--muted); }
-.field span { flex: none; width: 70px; }
+.field span { flex: none; min-width: 70px; padding-right: 8px; }
 .field input, .field select {
   flex: 1;
   min-width: 0;

@@ -4,7 +4,8 @@
 use serde::Deserialize;
 use std::collections::HashMap;
 
-pub const TICKS_PER_BAR: i64 = 48; // divisible by every grid: 16, 12, 24 and 48 steps per bar
+/// In a whole note. Divisible by every grid (16, 12, 24 and 48 steps in a whole note) and every beat (up to 16ths).
+pub const TICKS_PER_WHOLE: i64 = 48;
 
 pub type Lanes = HashMap<String, HashMap<String, f64>>; // slider -> bar -> value
 
@@ -12,13 +13,16 @@ pub type Lanes = HashMap<String, HashMap<String, f64>>; // slider -> bar -> valu
 #[serde(default)]
 pub struct SongFile {
     pub tempo: f64,
+    /// The time signature: 7 and 8 = bars of seven eighth notes.
+    pub beats: i64,
+    pub unit: i64,
     pub bars: f64,
     pub tracks: Vec<TrackFile>,
 }
 
 impl Default for SongFile {
     fn default() -> Self {
-        SongFile { tempo: 110.0, bars: 32.0, tracks: Vec::new() }
+        SongFile { tempo: 110.0, beats: 4, unit: 4, bars: 32.0, tracks: Vec::new() }
     }
 }
 
@@ -99,21 +103,21 @@ pub struct Note {
 }
 
 pub struct Pattern {
-    pub ticks: i64,
+    pub bars: i64,
     pub notes: Vec<Note>,
 }
 
 impl Pattern {
     pub fn load(file: &PatternFile) -> Pattern {
-        let grid = if file.grid > 0 && TICKS_PER_BAR % file.grid == 0 { file.grid } else { 16 };
-        let step = TICKS_PER_BAR / grid;
+        let grid = if file.grid > 0 && TICKS_PER_WHOLE % file.grid == 0 { file.grid } else { 16 };
+        let step = TICKS_PER_WHOLE / grid;
         let notes = file.notes.iter().filter(|n| n.len() >= 3).map(|n| Note {
             start: n[0] as i64 * step,
             pitch: n[1].clamp(0.0, 127.0) as u8,
             length: (n[2] as i64).max(1) * step,
             velocity: n.get(3).copied().unwrap_or(100.0).clamp(1.0, 127.0) as u8,
         });
-        Pattern { ticks: file.bars.clamp(1, 64) * TICKS_PER_BAR, notes: notes.collect() }
+        Pattern { bars: file.bars.clamp(1, 64), notes: notes.collect() }
     }
 }
 

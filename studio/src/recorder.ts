@@ -4,7 +4,9 @@
  */
 
 import type { Status } from "./messages";
-import { TICKS_PER_BAR, putNotes, showPitch, stepsOf, ticksPerSecond, type Note, type Pattern } from "./song";
+import {
+  putNotes, showPitch, stepsOf, ticksPerBar, ticksPerSecond, ticksPerStep, type Note, type Pattern,
+} from "./song";
 import { app } from "./state";
 
 /** One played note. Times are in seconds on the clock of the audio context. */
@@ -20,7 +22,7 @@ interface Take {
 }
 
 const modulo = (a: number, b: number) => ((a % b) + b) % b;
-const ticksOf = (pattern: Pattern) => pattern.bars * TICKS_PER_BAR;
+const ticksOf = (pattern: Pattern) => pattern.bars * ticksPerBar(app.song);
 
 export const CLICKS = ["Off", "Recording", "Always"] as const;
 
@@ -89,7 +91,7 @@ class Recorder {
       const pattern = track.patterns[track.current];
       const speed = ticksPerSecond(app.song);
       // a little early is still the first step
-      if (now < this.from - TICKS_PER_BAR / pattern.grid / 2 / speed) return;
+      if (now < this.from - ticksPerStep(pattern) / 2 / speed) return;
       this.takes.push({
         track: track.id, pattern: track.current, pitch, velocity,
         tick: this.clock.tick + (now - this.clock.time) * speed, begin: now, end: null,
@@ -127,14 +129,15 @@ class Recorder {
 
   /** To the grid. `wait` = how many ticks after the beginning its step comes, when it was played early. */
   private fit(take: Take, pattern: Pattern): { note: Note; wait: number } {
-    const size = TICKS_PER_BAR / pattern.grid;
+    const size = ticksPerStep(pattern);
+    const steps = stepsOf(pattern, app.song);
     const tick = modulo(take.tick, ticksOf(pattern));
     const end = take.end ?? app.audio!.heardAt(performance.now());
     const step = Math.round(tick / size);
     const length = Math.round((tick + (end - take.begin) * ticksPerSecond(app.song)) / size) - step;
-    const first = step % stepsOf(pattern);
+    const first = step % steps;
     return {
-      note: [first, take.pitch, Math.min(Math.max(1, length), stepsOf(pattern) - first), take.velocity],
+      note: [first, take.pitch, Math.min(Math.max(1, length), steps - first), take.velocity],
       wait: step * size - tick,
     };
   }
@@ -151,7 +154,7 @@ class Recorder {
       if (take.end === null) return true;
       const { note, wait } = this.fit(take, pattern);
       if (!all && this.clock.time < take.begin + wait / speed + 0.001) return true;
-      putNotes(pattern, pattern.notes, [note]);
+      putNotes(pattern, pattern.notes, [note], app.song);
       app.changed();
       return false;
     });

@@ -15,7 +15,7 @@ export type Command =
 /** What the audio thread reports about 30 times a second. */
 export interface Status {
   playing: boolean;
-  /** Where the player is, 48 ticks per bar; below 0 while it counts in. */
+  /** Where the player is, 12 ticks per quarter note; below 0 while it counts in. */
   tick: number;
   /** When that is, on the clock of the audio context. */
   time: number;

@@ -6,7 +6,7 @@
 
 import { BLOCKS, DUCK, INSTRUMENT, MIX, fromUnit, kindOf, toUnit, type Param } from "./catalog";
 import { MIXER, app } from "./state";
-import { TICKS_PER_BAR, audible, patternLabel, type Track, type Values } from "./song";
+import { audible, patternLabel, ticksPerBar, type Track, type Values } from "./song";
 import { drag, h, touch, wheelSteps } from "./ui";
 import { COLOR, View, drawText, line, setFont, type Context } from "./view";
 
@@ -228,7 +228,7 @@ export class Timeline extends View {
 
     // while playing, turn the page when the player leaves it
     const playing = app.playing && app.mode === "Song";
-    const playBar = Math.floor(app.tick / TICKS_PER_BAR);
+    const playBar = Math.floor(app.tick / ticksPerBar(app.song));
     if (playing && (playBar < this.firstBar || playBar >= this.firstBar + visible)) this.firstBar = playBar;
     this.firstBar = Math.max(0, Math.min(this.firstBar, bars - visible));
     const end = Math.min(bars, this.firstBar + visible + 1);
@@ -300,7 +300,7 @@ export class Timeline extends View {
       }
     }
     if (playing) {
-      const x = this.xOf(app.tick / TICKS_PER_BAR);
+      const x = this.xOf(app.tick / ticksPerBar(app.song));
       line(g, x, 0, x, h, COLOR.accent);
     }
     g.restore();

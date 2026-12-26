@@ -3,7 +3,7 @@
 import { Mode } from "./engine";
 import type { Audio } from "./audio";
 import type { Status } from "./messages";
-import { TICKS_PER_BAR, newTrack, readSong, type Sound, type Song, type Track } from "./song";
+import { newTrack, readSong, ticksPerBar, type Sound, type Song, type Track } from "./song";
 
 /** The owner of automation of the mixer; 0 = the envelope, otherwise a block id. */
 export const MIXER = -1;
@@ -16,7 +16,7 @@ class App {
 
   mode: "Loop" | "Song" = "Loop";
   playing = false;
-  /** Where the player is, 48 ticks per bar; below 0 while it counts in. */
+  /** Where the player is, 12 ticks per quarter note; below 0 while it counts in. */
   tick = 0;
   startBar = 0;
   /** The last report of the engine: how loud the tracks and the output are, what the limiter does. */
@@ -73,7 +73,7 @@ class App {
     this.audio?.wake();
     this.audio?.send({ type: "countIn", bars });
     this.playing = this.audio !== null;
-    this.tick = -bars * TICKS_PER_BAR;
+    this.tick = -bars * ticksPerBar(this.song);
   }
 
   stop() {

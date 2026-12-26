@@ -16,7 +16,7 @@ import { soundPage } from "./pages/sound";
 import { visualPage } from "./pages/visual";
 import { recorder } from "./recorder";
 import { scene } from "./scenes";
-import { BEATS_PER_BAR, TICKS_PER_BAR, barsToSeconds, clock, lastBar, readSong, songText } from "./song";
+import { barsToSeconds, clock, lastBar, readSong, songText, ticksPerBeat } from "./song";
 import { app } from "./state";
 import { arrowButton, h, pill } from "./ui";
 
@@ -110,8 +110,9 @@ const noSound = () => void message("No sound", audioError || "The sound is still
 
 /** While it counts in, the record button shows the beat. */
 function showRecording() {
-  const toGo = Math.ceil((-app.tick / TICKS_PER_BAR) * BEATS_PER_BAR); // beats
-  const text = recorder.on && toGo > 0 ? String(BEATS_PER_BAR - ((toGo - 1) % BEATS_PER_BAR)) : "Rec";
+  const { beats } = app.song;
+  const toGo = Math.ceil(-app.tick / ticksPerBeat(app.song)); // beats
+  const text = recorder.on && toGo > 0 ? String(beats - ((toGo - 1) % beats)) : "Rec";
   if (recordButton.textContent !== text) recordButton.textContent = text;
   recordButton.setAttribute("aria-pressed", String(recorder.on));
 }

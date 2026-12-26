@@ -1,7 +1,8 @@
 /** Windows over the page: questions, messages, opening and saving. */
 
 import { download, listFiles, pickFile, readFile, writeFile, type Folder } from "./files";
-import { caption, h, pill } from "./ui";
+import { MAX_BEATS, UNITS, type Meter } from "./song";
+import { caption, choiceRow, h, pill } from "./ui";
 
 /** Shows a dialog; `build` gets a function that closes it with a result. Escape gives `cancelled`. */
 function show<T>(cancelled: T, build: (close: (result: T) => void) => Node[]): Promise<T> {
@@ -32,6 +33,22 @@ export const confirm = (title: string, text: string, action: string) =>
     h("p", {}, text),
     buttons(pill("Cancel", () => close(false)), pill(action, () => close(true), true)),
   ]);
+
+/** Any time signature, starting from the one there is. Null = cancelled. */
+export function askMeter(now: Meter): Promise<Meter | null> {
+  let { unit } = now;
+  const input = h("input", { type: "number", min: "1", max: String(MAX_BEATS), step: "1", value: String(now.beats) });
+  return show<Meter | null>(null, (close) => {
+    const done = () => input.reportValidity() && input.value && close({ beats: Number(input.value), unit });
+    input.onkeydown = (e) => e.key === "Enter" && done();
+    return [
+      caption("Time signature"),
+      h("label", { class: "field" }, h("span", {}, "Beats in a bar"), input),
+      choiceRow("One beat is", UNITS.map((n) => `1/${n}`), UNITS.indexOf(unit), (i) => (unit = UNITS[i])),
+      buttons(pill("Cancel", () => close(null)), pill("Use", done, true)),
+    ];
+  });
+}
 
 /** The files of a folder; subfolders become headings. */
 async function fileList(folder: Folder, onpick: (name: string) => void): Promise<HTMLElement> {

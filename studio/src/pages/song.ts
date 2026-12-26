@@ -1,19 +1,21 @@
 /** Song tab: patterns with notes, the timeline and automation. */
 
 import { BLOCKS, DUCK, INSTRUMENT, MIX, kindOf } from "../catalog";
-import { confirm, message } from "../dialogs";
+import { askMeter, confirm, message } from "../dialogs";
 import { TAIL } from "../export";
 import { PatternView } from "../pattern";
 import {
-  GRIDS, MAX_BARS, MIN_BARS, PATTERN_BARS, addPattern, barsToSeconds, clock, newPattern, newTrack, patternIds, patternLabel,
-  readSong, removePattern, setGrid, stepsOf, type Track,
+  GRIDS, MAX_BARS, MIN_BARS, PATTERN_BARS, addPattern, barsToSeconds, clock, gridsFor, newPattern, newTrack, notesOutside,
+  patternIds, patternLabel, readSong, removePattern, setGrid, setMeter, stepsOf, type Meter, type Track,
 } from "../song";
 import { CLICKS, recorder } from "../recorder";
 import { MIXER, app } from "../state";
 import { Timeline } from "../timeline";
 import { Sidebar, h, touch } from "../ui";
 
-const GRID_NAMES = ["16ths", "8th triplets", "16th triplets", "Fine"];
+const GRID_NAMES = ["16ths", "8th triplets", "16th triplets", "Fine"]; // of GRIDS
+const METERS = ["2/4", "3/4", "4/4", "5/4", "6/8", "7/8", "9/8", "12/8"];
+const OTHER = "Other...";
 
 export function songPage(onexport: () => void) {
   const preview = (pitch: number) => {
@@ -42,7 +44,7 @@ export function songPage(onexport: () => void) {
 
   function duplicate() {
     // reading it as a file gives everything new ids; in the timeline it starts empty
-    const [copy] = readSong({ tracks: [structuredClone(app.track)] }).tracks;
+    const [copy] = readSong({ ...app.song, tracks: [structuredClone(app.track)] }).tracks;
     copy.mix.duck_by = app.track.mix.duck_by;
     copy.mix.solo = app.track.mix.solo;
     addTrack({ ...copy, name: `${app.track.name} copy`, muted: app.track.muted, arrangement: {} });
@@ -74,6 +76,18 @@ export function songPage(onexport: () => void) {
     if (bars && !(await confirm("Remove pattern", question, "Remove"))) return;
     removePattern(track);
     rebuilt();
+  }
+
+  async function changeMeter(picked: string) {
+    const [beats, unit] = picked.split("/").map(Number);
+    const meter: Meter | null = picked === OTHER ? await askMeter(app.song) : { beats, unit };
+    if (meter) {
+      const lost = notesOutside(app.song, meter);
+      const question = `Bars in ${meter.beats}/${meter.unit} are shorter and have no room for ${lost} ` +
+        `${lost === 1 ? "note" : "notes"} at their end, in all tracks and patterns. Remove ${lost === 1 ? "it" : "them"}?`;
+      if (!lost || (await confirm("Time signature", question, "Remove"))) setMeter(app.song, meter);
+    }
+    rebuilt(); // also when cancelled: the panel shows the old one again
   }
 
   /** All sliders that can move with the song. */
@@ -116,6 +130,12 @@ export function songPage(onexport: () => void) {
         app.changed();
         showDuration();
       });
+      const meter = `${song.beats}/${song.unit}`;
+      const meters = [...METERS, ...(METERS.includes(meter) ? [] : [meter]), OTHER];
+      panel.dropdown("Time signature", meters, meters.indexOf(meter), (i) => void changeMeter(meters[i]),
+        "How many beats a bar has, and what one beat is. 4/4 is the usual one, 3/4 is a waltz, 7/8 has seven eighth " +
+        "notes. It is the same for the whole song. The tempo always counts quarter notes. Notes stay where they are in " +
+        "their bar when you change it.");
       panel.slider({
         label: "Song length", lo: MIN_BARS, hi: MAX_BARS, def: 32, unit: "bars", step: 4,
         help: "How many bars the timeline has. If they don't fit, " + (touch
@@ -173,13 +193,14 @@ export function songPage(onexport: () => void) {
           "Drag in the Vel strip below the grid to make notes louder (higher bar) or softer.");
       panel.choice("Bars", PATTERN_BARS.map(String), PATTERN_BARS.indexOf(edited.bars), (i) => {
         edited.bars = PATTERN_BARS[i];
-        edited.notes = edited.notes.filter((n) => n[0] < stepsOf(edited));
+        edited.notes = edited.notes.filter((n) => n[0] < stepsOf(edited, song));
         notesChanged();
       });
-      panel.choice("Grid", GRID_NAMES, GRIDS.indexOf(edited.grid), (i) => {
-        setGrid(edited, GRIDS[i]);
+      const grids = gridsFor(song);
+      panel.choice("Grid", grids.map((grid) => GRID_NAMES[GRIDS.indexOf(grid)]), grids.indexOf(edited.grid), (i) => {
+        setGrid(edited, grids[i], song);
         notesChanged();
-      }, "How finely each beat is split. 16ths: 4 equal parts. Triplets split each beat into 3 (or 6) equal parts " +
+      }, "How finely a quarter note is split. 16ths: 4 equal parts. Triplets split it into 3 (or 6) equal parts " +
         "instead of 4: the rolling, swung feel. Fine: 12 parts, for lines played loosely by hand. " +
         "Changing it moves existing notes to the nearest new column.");
       panel.button("Clear pattern", () => {

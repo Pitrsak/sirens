@@ -5,12 +5,12 @@ use crate::dsp::Smooth;
 use crate::instrument::Instrument;
 use crate::mixer::{Channel, Limiter, Metronome};
 use crate::params::{self, index_of};
-use crate::song::{Lane, Lanes, MixFile, Pattern, SongFile, TrackFile, TICKS_PER_BAR};
+use crate::song::{Lane, Lanes, MixFile, Pattern, SongFile, TrackFile, TICKS_PER_WHOLE};
 use crate::{CHUNK, VOICES};
 use std::sync::Arc;
 
 const MAX_BARS: usize = 512;
-const TICKS_PER_BEAT: i64 = TICKS_PER_BAR / 4;
+const MAX_BEATS: i64 = 32;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Mode {
@@ -30,7 +30,7 @@ struct Track {
     patterns: Vec<Pattern>,
     current_name: String,
     current: usize,
-    arrangement: Vec<Option<(usize, i64)>>, // per bar: pattern and the tick inside it
+    arrangement: Vec<Option<(usize, i64)>>, // per bar: pattern and which of its bars
     lanes: Vec<Lane>,
     mix_lanes: Vec<Lane>,
     muted: bool,
@@ -49,6 +49,8 @@ pub struct Engine {
     tracks: Vec<Track>,
     leaving: Vec<Track>, // removed tracks fading out
     tempo: f64,
+    beat_ticks: i64,
+    bar_ticks: i64,
     last_bar: i64,
     mode: Mode,
     playing: bool,
@@ -74,6 +76,8 @@ impl Engine {
             tracks: Vec::new(),
             leaving: Vec::new(),
             tempo: 110.0,
+            beat_ticks: TICKS_PER_WHOLE / 4,
+            bar_ticks: TICKS_PER_WHOLE,
             last_bar: 1,
             mode: Mode::Song,
             playing: false,
@@ -113,6 +117,7 @@ impl Engine {
 
     fn update(&mut self, file: SongFile) {
         self.set_tempo(file.tempo);
+        self.set_meter(file.beats, file.unit);
         let automating = self.playing && self.mode != Mode::Loop;
         let mut old = std::mem::take(&mut self.tracks);
         for (i, t) in file.tracks.iter().enumerate() {
@@ -137,6 +142,18 @@ impl Engine {
         self.last_bar = self.tracks.iter().map(used).max().unwrap_or(0).max(1) as i64;
     }
 
+    /// Another time signature. While playing it goes on from the same place in the same bar,
+    /// or from the next bar when this one is over sooner now.
+    fn set_meter(&mut self, beats: i64, unit: i64) {
+        self.beat_ticks = TICKS_PER_WHOLE / if matches!(unit, 2 | 4 | 8 | 16) { unit } else { 4 };
+        let ticks = beats.clamp(1, MAX_BEATS) * self.beat_ticks;
+        if self.tick > 0 {
+            let (bar, tick) = (self.tick / self.bar_ticks, self.tick % self.bar_ticks);
+            self.tick = bar * ticks + tick.min(ticks);
+        }
+        self.bar_ticks = ticks;
+    }
+
     pub fn play(&mut self, mode: Mode, bar: i64) {
         self.stop();
         self.mode = mode;
@@ -149,7 +166,7 @@ impl Engine {
     /// Plays the patterns after `bars` bars of clicks. The position is below 0 until then.
     pub fn count_in(&mut self, bars: i64) {
         self.play(Mode::Loop, 0);
-        self.tick = -bars.clamp(0, 8) * TICKS_PER_BAR;
+        self.tick = -bars.clamp(0, 8) * self.bar_ticks;
     }
 
     /// A click on every beat while playing.
@@ -163,7 +180,7 @@ impl Engine {
     }
 
     fn first_tick(&self) -> i64 {
-        if (0..self.last_bar).contains(&self.start_bar) { self.start_bar * TICKS_PER_BAR } else { 0 }
+        if (0..self.last_bar).contains(&self.start_bar) { self.start_bar * self.bar_ticks } else { 0 }
     }
 
     pub fn stop(&mut self) {
@@ -178,13 +195,13 @@ impl Engine {
         self.playing
     }
 
-    /// Where the player is after the last sample, in ticks (48 per bar).
+    /// Where the player is after the last sample, in ticks (12 per quarter note).
     pub fn position(&self) -> f64 {
         if self.playing { self.tick as f64 - self.wait / self.samples_per_tick() } else { self.position }
     }
 
     fn samples_per_tick(&self) -> f64 {
-        60.0 / self.tempo * 4.0 / TICKS_PER_BAR as f64 * self.sr
+        60.0 / self.tempo * 4.0 / TICKS_PER_WHOLE as f64 * self.sr
     }
 
     pub fn last_bar(&self) -> i64 {
@@ -275,6 +292,7 @@ impl Engine {
     }
 
     fn on_tick(&mut self) {
+        let bar_ticks = self.bar_ticks;
         for i in (0..self.pending.len()).rev() {
             self.pending[i].ticks -= 1;
             if self.pending[i].ticks <= 0 {
@@ -289,9 +307,9 @@ impl Engine {
             return;
         }
         if self.mode == Mode::Loop {
-            let length = self.tracks.iter().map(|t| t.patterns[t.current].ticks).max();
-            self.tick %= length.unwrap_or(TICKS_PER_BAR);
-        } else if self.tick >= self.last_bar * TICKS_PER_BAR {
+            let length = self.tracks.iter().map(|t| t.patterns[t.current].bars).max();
+            self.tick %= length.unwrap_or(1) * bar_ticks;
+        } else if self.tick >= self.last_bar * bar_ticks {
             if self.mode == Mode::Once {
                 self.stop();
                 return;
@@ -302,13 +320,13 @@ impl Engine {
             self.click();
         }
 
-        let (bar, tick) = (self.tick / TICKS_PER_BAR, self.tick % TICKS_PER_BAR);
+        let (bar, tick) = (self.tick / bar_ticks, self.tick % bar_ticks);
         let mut started = Vec::new();
         for t in &mut self.tracks {
             let (pattern, at) = if self.mode == Mode::Loop {
-                (t.current, self.tick % t.patterns[t.current].ticks)
+                (t.current, self.tick % (t.patterns[t.current].bars * bar_ticks))
             } else {
-                let now = self.tick as f64 / TICKS_PER_BAR as f64;
+                let now = self.tick as f64 / bar_ticks as f64;
                 for lane in &t.lanes {
                     t.instrument.set(lane.owner, lane.param, lane.at(now), false);
                 }
@@ -316,7 +334,7 @@ impl Engine {
                     t.channel.set(lane.param, lane.at(now), false);
                 }
                 match t.arrangement.get(bar as usize).copied().flatten() {
-                    Some((pattern, offset)) => (pattern, offset + tick),
+                    Some((pattern, nth)) => (pattern, nth * bar_ticks + tick),
                     None => continue,
                 }
             };
@@ -335,8 +353,8 @@ impl Engine {
     }
 
     fn click(&mut self) {
-        if self.tick % TICKS_PER_BEAT == 0 {
-            self.metronome.click(self.tick % TICKS_PER_BAR == 0);
+        if self.tick % self.beat_ticks == 0 {
+            self.metronome.click(self.tick % self.bar_ticks == 0);
         }
     }
 }
@@ -446,7 +464,7 @@ impl Track {
         for bar in 0..MAX_BARS {
             let here = file.get(&bar.to_string()).and_then(|name| self.pattern_index(name));
             self.arrangement.push(here.map(|p| match self.arrangement.last() {
-                Some(Some((q, offset))) if *q == p => (p, (offset + TICKS_PER_BAR) % self.patterns[p].ticks),
+                Some(Some((q, nth))) if *q == p => (p, (nth + 1) % self.patterns[p].bars),
                 _ => (p, 0),
             }));
         }

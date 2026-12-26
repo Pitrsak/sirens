@@ -20,6 +20,7 @@ export interface Pattern {
   /** Shown instead of its letters when not empty. */
   name: string;
   bars: number;
+  /** Steps in a whole note, whatever the time signature: 16 = 16ths, 12 = 8th triplets. */
   grid: number;
   notes: Note[];
 }
@@ -52,7 +53,13 @@ export interface Layer {
   values: Values;
   enabled: boolean;
 }
-export interface Song {
+/** A time signature: 7 and 8 = bars of seven eighth notes. */
+export interface Meter {
+  beats: number;
+  unit: number;
+}
+export interface Song extends Meter {
+  /** Quarter notes per minute. */
   tempo: number;
   bars: number;
   tracks: Track[];
@@ -60,8 +67,10 @@ export interface Song {
   light: Values;
 }
 
-export const TICKS_PER_BAR = 48;
-export const BEATS_PER_BAR = 4;
+const TICKS_PER_WHOLE = 48;
+export const MAX_BEATS = 32;
+/** What one beat can be: from half notes to 16ths. */
+export const UNITS = [2, 4, 8, 16];
 export const GRIDS = [16, 12, 24, 48];
 export const PATTERN_BARS = [1, 2, 4, 8, 16];
 export const MIN_BARS = 4;
@@ -69,8 +78,11 @@ export const MAX_BARS = 512;
 /** How many pitches the pattern editor shows. */
 export const VIEW_ROWS = 24;
 /** At 1 bpm. */
-const TICKS_PER_SECOND = TICKS_PER_BAR / BEATS_PER_BAR / 60;
+const TICKS_PER_SECOND = TICKS_PER_WHOLE / 4 / 60;
 export const ticksPerSecond = (song: Song) => song.tempo * TICKS_PER_SECOND;
+export const ticksPerBeat = (meter: Meter) => TICKS_PER_WHOLE / meter.unit;
+export const ticksPerBar = (meter: Meter) => meter.beats * ticksPerBeat(meter);
+export const ticksPerStep = (pattern: Pattern) => TICKS_PER_WHOLE / pattern.grid;
 
 const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 export const noteName = (note: number) => `${NOTE_NAMES[note % 12]}${Math.floor(note / 12) - 1}`;
@@ -166,29 +178,30 @@ export function readSound(raw: Raw): Sound {
   };
 }
 
-function readPattern(raw: unknown): Pattern {
+function readPattern(raw: unknown, meter: Meter): Pattern {
   const item = object(raw);
   const pattern = newPattern(
     PATTERN_BARS.includes(item.bars as number) ? (item.bars as number) : 1,
     GRIDS.includes(item.grid as number) ? (item.grid as number) : 16,
   );
   if (typeof item.name === "string") pattern.name = item.name;
-  const steps = stepsOf(pattern);
+  const steps = stepsOf(pattern, meter);
   for (const n of Array.isArray(item.notes) ? item.notes : []) {
     if (!Array.isArray(n) || n.length < 3 || !(n[0] >= 0 && n[0] < steps)) continue;
     pattern.notes.push([
       Math.trunc(n[0]), integer(n[1], 0, 127, 60), integer(n[2], 1, steps, 1), integer(n[3], 1, 127, 100),
     ]);
   }
+  fitGrid(pattern, meter);
   return pattern;
 }
 
-function readTrack(raw: Raw, index: number): Track {
+function readTrack(raw: Raw, index: number, meter: Meter): Track {
   const arrangement = Object.entries(object(raw.arrangement));
   const current = isLetters(raw.current) ? raw.current : "A";
   // The Python app always saves A to H: the ones nobody touched stay out.
   const patterns = Object.fromEntries(Object.entries(object(raw.patterns)).filter(([id]) => isLetters(id))
-    .map(([id, item]) => [id, readPattern(item)] as const)
+    .map(([id, item]) => [id, readPattern(item, meter)] as const)
     .filter(([id, { name, bars, grid, notes }]) => id === current || name || notes.length || bars !== 1 || grid !== 16 ||
       arrangement.some(([, used]) => used === id)));
   if (!Object.keys(patterns).length) patterns.A = newPattern();
@@ -215,10 +228,14 @@ function readMix(raw: Raw): Mix {
 
 export function readSong(raw: unknown): Song {
   const data = object(raw);
-  const tracks = list(data.tracks).map(readTrack);
+  const meter = {
+    beats: integer(data.beats, 1, MAX_BEATS, 4), unit: UNITS.includes(data.unit as number) ? (data.unit as number) : 4,
+  };
+  const tracks = list(data.tracks).map((track, i) => readTrack(track, i, meter));
   for (const { mix } of tracks) mix.duck_by = tracks[mix.duck_by - 1]?.id ?? 0;
   return {
     tempo: clamp(data.tempo, 40, 200, 110),
+    ...meter,
     bars: integer(data.bars, MIN_BARS, MAX_BARS, 32),
     tracks: tracks.length ? tracks : [newTrack("Track 1")],
     visual: list(data.visual).flatMap((item) => {
@@ -245,7 +262,8 @@ export const songText = (song: Song) => fileText({
 
 // --- notes ---
 
-export const stepsOf = (pattern: Pattern) => pattern.bars * pattern.grid;
+export const stepsPerBar = (pattern: Pattern, meter: Meter) => (pattern.grid * meter.beats) / meter.unit;
+export const stepsOf = (pattern: Pattern, meter: Meter) => pattern.bars * stepsPerBar(pattern, meter);
 
 export const noteAt = (pattern: Pattern, step: number, pitch: number) =>
   pattern.notes.find((n) => n[1] === pitch && n[0] <= step && step < n[0] + n[2]);
@@ -254,11 +272,40 @@ export const noteAt = (pattern: Pattern, step: number, pitch: number) =>
  * Another grid: notes move to the nearest new step (step 4 of 16 = step 3 of 12).
  * One that lands on another note or behind the end goes away; overlaps are cut short.
  */
-export function setGrid(pattern: Pattern, grid: number) {
+export function setGrid(pattern: Pattern, grid: number, meter: Meter) {
   const scale = grid / pattern.grid;
   pattern.grid = grid;
   pattern.notes = tidy(pattern.notes.map(([step, pitch, length, velocity]) =>
-    [Math.round(step * scale), pitch, Math.max(1, Math.round(length * scale)), velocity]), stepsOf(pattern));
+    [Math.round(step * scale), pitch, Math.max(1, Math.round(length * scale)), velocity]), stepsOf(pattern, meter));
+}
+
+/** The grids that split every beat evenly: an eighth note has no whole number of 8th triplets. */
+export const gridsFor = (meter: Meter) => GRIDS.filter((grid) => grid % meter.unit === 0);
+
+/** A grid that does not split the beats evenly becomes a finer one with all its steps, so no note moves. */
+function fitGrid(pattern: Pattern, meter: Meter, now = meter) {
+  if (pattern.grid % meter.unit) setGrid(pattern, gridsFor(meter).find((grid) => grid % pattern.grid === 0)!, now);
+}
+
+const patternsOf = (song: Song) => song.tracks.flatMap((track) => Object.values(track.patterns));
+
+/** How many notes start behind the end of their bar in another time signature. */
+export const notesOutside = (song: Song, meter: Meter) => patternsOf(song).reduce((count, pattern) =>
+  count + pattern.notes.filter(([step]) => step % stepsPerBar(pattern, song) >= stepsPerBar(pattern, meter)).length, 0);
+
+/**
+ * Another time signature: every note stays where it is in its bar. Longer bars get empty beats at the end,
+ * shorter ones lose their end and the notes that start there.
+ */
+export function setMeter(song: Song, meter: Meter) {
+  for (const pattern of patternsOf(song)) {
+    fitGrid(pattern, meter, song);
+    const [before, after] = [stepsPerBar(pattern, song), stepsPerBar(pattern, meter)];
+    const move = (step: number) => Math.floor(step / before) * after + Math.min(step % before, after - 1);
+    pattern.notes = tidy(pattern.notes.filter(([step]) => step % before < after).map(([step, pitch, length, velocity]) =>
+      [move(step), pitch, move(step + length - 1) + 1 - move(step), velocity]), stepsOf(pattern, meter));
+  }
+  Object.assign(song, meter);
 }
 
 /** Copies of the notes that fit together: none behind the end, none over the next one of the same pitch. */
@@ -275,8 +322,8 @@ function tidy(notes: Note[], steps: number): Note[] {
 }
 
 /** The pattern becomes `rest` and `added`. Where they meet, `rest` gives way. Returns the added ones as placed. */
-export function putNotes(pattern: Pattern, rest: Note[], added: Note[]): Note[] {
-  const placed = tidy(added, stepsOf(pattern));
+export function putNotes(pattern: Pattern, rest: Note[], added: Note[], meter: Meter): Note[] {
+  const placed = tidy(added, stepsOf(pattern, meter));
   const kept = rest.flatMap((note): Note[] => {
     const [step, pitch, length, velocity] = note;
     const met = placed.filter((n) => n[1] === pitch && n[0] < step + length && step < n[0] + n[2]);
@@ -305,7 +352,7 @@ export const clock = (seconds: number) => {
   const s = Math.round(seconds);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
-export const barsToSeconds = (song: Song, bars: number) => (bars * BEATS_PER_BAR * 60) / song.tempo;
+export const barsToSeconds = (song: Song, bars: number) => (bars * ticksPerBar(song)) / ticksPerSecond(song);
 
 /** The path of the sound, e.g. "Oscillator + Noise -> Filter". */
 export function describe(blocks: Block[]): string {

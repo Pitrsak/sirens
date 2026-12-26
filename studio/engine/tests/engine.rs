@@ -126,6 +126,8 @@ fn odd_files_do_not_crash() {
     for json in [
         "{}",
         r#"{"tempo":0,"bars":-3,"tracks":[{}]}"#,
+        r#"{"beats":0,"unit":0,"tracks":[{}]}"#,
+        r#"{"beats":-9000000000,"tracks":[{}]}"#,
         r#"{"tracks":[{"current":"Z","blocks":[{"block":"Unknown"},{"block":"Sampler"}],
             "patterns":{"A":{"bars":0,"grid":7,"notes":[[0],[0,900,-5,999]]}},"arrangement":{"x":"A","0":"Q","1":"A","9999":"A"}}]}"#,
     ] {
@@ -197,6 +199,103 @@ fn a_change_of_notes_keeps_playing_and_leaves_the_sound_alone() {
     render(&mut e, 4800, 128);
     assert!(peak(&render(&mut e, 24000, 128)) > 0.01);
     assert!(e.position() > tick);
+}
+
+// --- time signatures ---
+
+/// Where sounds begin, in samples: the first loud sample after 50 ms of silence.
+fn onsets(x: &[f32]) -> Vec<usize> {
+    let (mut found, mut quiet) = (Vec::new(), usize::MAX / 2);
+    for (i, v) in x.iter().enumerate() {
+        if v.abs() > 0.001 {
+            if quiet > 2400 {
+                found.push(i);
+            }
+            quiet = 0;
+        } else {
+            quiet += 1;
+        }
+    }
+    found
+}
+
+/// At 120 BPM: "A" is one bar with a note on the first beat, "B" two bars with one on the first beat of the second.
+fn waltz(beats: &str, arrangement: &str) -> String {
+    format!(r#"{{"tempo":120,{beats}"tracks":[{{"instrument":{{"Attack":0.001,"Release":0.01}},"blocks":[{OSC}],
+        "patterns":{{"A":{{"notes":[[0,69,1,127]]}},"B":{{"bars":2,"notes":[[12,69,1,127]]}}}},
+        "arrangement":{{{arrangement}}}}}]}}"#)
+}
+
+fn assert_onsets(x: &[f32], seconds: &[f64]) {
+    let found = onsets(x);
+    assert_eq!(found.len(), seconds.len(), "{found:?}");
+    for (at, s) in found.iter().zip(seconds) {
+        assert!((*at as f64 - s * SR).abs() < 200.0, "{found:?}");
+    }
+}
+
+#[test]
+fn a_waltz_has_three_beats_in_a_bar() {
+    let mut e = load(&waltz(r#""beats":3,"#, ""));
+    e.play(Mode::Loop, 0);
+    assert_onsets(&render(&mut e, 5 * 48000, 128), &[0.0, 1.5, 3.0, 4.5]);
+    // files without a time signature are in 4/4
+    let mut e = load(&waltz("", ""));
+    e.play(Mode::Loop, 0);
+    assert_onsets(&render(&mut e, 5 * 48000, 128), &[0.0, 2.0, 4.0]);
+}
+
+#[test]
+fn the_timeline_follows_the_time_signature() {
+    let json = waltz(r#""beats":3,"#, r#""0":"A","1":"B","2":"B","3":"A""#);
+    let mut e = load(&json);
+    e.play(Mode::Once, 0);
+    assert_onsets(&render(&mut e, 7 * 48000, 128), &[0.0, 3.0, 4.5]);
+    assert!(!e.playing());
+    e.play(Mode::Song, 2); // starts at a bar number
+    assert_onsets(&render(&mut e, 48000, 128), &[0.0]);
+}
+
+#[test]
+fn the_count_in_has_as_many_clicks_as_the_bar_has_beats() {
+    for beats in [3, 4, 5] {
+        let mut e = load(&format!(r#"{{"tempo":120,"beats":{beats},"tracks":[{{}}]}}"#));
+        e.count_in(1);
+        let clicks: Vec<_> = (0..beats).map(|b| b as f64 * 0.5).collect();
+        assert_onsets(&render(&mut e, 6 * 48000, 128), &clicks);
+    }
+}
+
+#[test]
+fn beats_can_be_other_notes_than_quarters() {
+    // the tempo counts quarter notes: at 120 BPM an eighth is 0.25 s
+    for (beats, unit, bar) in [(7, 8, 1.75), (12, 8, 3.0), (9, 8, 2.25), (3, 2, 3.0), (5, 16, 0.625), (4, 9, 2.0)] {
+        let mut e = load(&waltz(&format!(r#""beats":{beats},"unit":{unit},"#), r#""0":"A","1":"A""#));
+        e.play(Mode::Once, 0);
+        assert_onsets(&render(&mut e, 7 * 48000, 128), &[0.0, bar]);
+        assert!(!e.playing());
+    }
+    let mut e = load(r#"{"tempo":120,"beats":7,"unit":8,"tracks":[{}]}"#);
+    e.count_in(1);
+    assert_onsets(&render(&mut e, 4 * 48000, 128), &[0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5]);
+}
+
+#[test]
+fn another_time_signature_while_playing_keeps_the_bar_and_beat() {
+    let [three, four] = [3, 4].map(|b| waltz(&format!(r#""beats":{b},"#), r#""0":"A","5":"A""#));
+    let mut e = load(&four);
+    e.play(Mode::Song, 2);
+    render(&mut e, 36000, 128); // 0.75 s = a beat and a half
+    assert!((e.position() - (2.0 * 48.0 + 18.0)).abs() < 0.01);
+    e.sync(three.as_bytes()).unwrap();
+    assert!((e.position() - (2.0 * 36.0 + 18.0)).abs() < 0.01);
+    render(&mut e, 24000, 128);
+    e.sync(four.as_bytes()).unwrap();
+    render(&mut e, 24000, 128); // 3.5 beats in, which a waltz does not have
+    assert!((e.position() - (2.0 * 48.0 + 42.0)).abs() < 0.01);
+    e.sync(three.as_bytes()).unwrap();
+    render(&mut e, 480, 128);
+    assert!(e.playing() && e.position() >= 3.0 * 36.0 - 1.0 && e.position() < 3.0 * 36.0 + 1.0);
 }
 
 // --- many tracks and patterns ---
