@@ -56,7 +56,6 @@ def capture_block(block):
     return {
         "block": block.NAME,
         "values": dict(block.settings),
-        "extra": block.extra(),
         "enabled": block.enabled,
     }
 
@@ -120,7 +119,6 @@ def restore_sound(track, data):
         if block_data["block"] in BLOCKS_BY_NAME:
             block = rack.add(BLOCKS_BY_NAME[block_data["block"]])
             block.load_settings(block_data["values"])
-            block.load_extra(block_data.get("extra", {}))
             block.enabled = block_data.get("enabled", True)
     # enabled se nastavilo až po přidání, tak zapojit znovu
     rack.rebuild()

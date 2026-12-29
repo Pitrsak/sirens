@@ -2,10 +2,6 @@
 
 import wx
 
-from sirens.audio.sources import SamplerBlock
-
-SOUND_FILES = "Sound files (*.wav;*.aif;*.aiff;*.flac)|*.wav;*.aif;*.aiff;*.flac"
-
 
 class StackEditor:
     def __init__(self, sidebar, add_button_text, item_classes, on_change):
@@ -30,11 +26,7 @@ class StackEditor:
             ("Down", lambda: self.change(self.stack.move_down, item)),
             ("Remove", lambda: self.change(self.stack.remove, item)),
         ]
-        if isinstance(item, SamplerBlock):
-            buttons.insert(0, ("Load", lambda: self.load_sound_file(item)))
         self.sidebar.add_heading(title, buttons)
-        if isinstance(item, SamplerBlock):
-            self.sidebar.add_note(item.file_name() or "No sound file yet: click Load.")
         self.sidebar.add_controls(item)
 
     def change(self, action, item):
@@ -54,15 +46,3 @@ class StackEditor:
         chosen = self.add_button.GetPopupMenuSelectionFromUser(menu)
         if chosen in classes_in_menu:
             self.change(self.stack.add, classes_in_menu[chosen])
-
-    def load_sound_file(self, sampler):
-        with wx.FileDialog(self.sidebar, "Load sound", wildcard=SOUND_FILES,
-                           style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST) as dialog:
-            if dialog.ShowModal() != wx.ID_OK:
-                return
-            try:
-                sampler.load(dialog.GetPath())
-            except Exception as error:
-                # pyo hlásí nečitelný soubor různými výjimkami
-                wx.MessageBox(f"Cannot load this file:\n{error}", "Load", wx.ICON_ERROR)
-        self.on_change()

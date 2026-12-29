@@ -2,12 +2,11 @@
 
 import math
 from functools import cache
-from pathlib import Path
 
-from pyo import LFO, DataTable, Max, Mix, NewTable, Noise, Sig, Sine, SndTable, TrigEnv
+from pyo import LFO, DataTable, Mix, Noise, Sig, Sine, TrigEnv
 
 from sirens.audio.block import Block
-from sirens.audio.signals import keep_forever, multiply, smooth
+from sirens.audio.signals import multiply, smooth
 from sirens.param import Param, choice
 
 CENTS_IN_SEMITONE = 100
@@ -168,54 +167,3 @@ class PianoBlock(TunedSourceBlock):
         for n in self.OVERTONES:
             self.strengths[n].value = self.strength_of(n)
             self.ratios[n].value = self.ratio_of(n)
-
-
-# cache: stejný soubor se načte jen jednou a tabulka nezmizí
-@cache
-def load_sound_file(path):
-    return SndTable(path, chnl=0)
-
-
-class SamplerBlock(SourceBlock):
-    """po stisku klávesy přehraje celý soubor, puštění ani obálka na něj nemají vliv"""
-    NAME = "Sampler"
-    MIDDLE_C_HZ = 261.63  # na C4 hraje soubor původní rychlostí
-    PARAMS = [
-        Param("Pitch", low=-24, high=24, default=0, unit="st", step=1, help="Shift in semitones."),
-        LEVEL,
-    ]
-
-    def __init__(self, instrument):
-        super().__init__(instrument)
-        self.path = ""
-        self.pitch_shift = smooth(1)
-        # než se vybere soubor, hraje prázdná tabulka
-        self.sound = self.make_player(keep_forever(NewTable(0.1)))
-
-    def make_player(self, table):
-        # TrigEnv přečte tabulku jednou od začátku do konce za dur sekund, takže přehraje i soubor
-        # vyšší nota = rychlejší přehrání, Max kvůli dělení nulou před první notou
-        speed = Max(self.instrument.frequency, 1) / self.MIDDLE_C_HZ * self.pitch_shift
-        return TrigEnv(self.instrument.key_pressed, table, dur=table.getDur() / speed,
-                       mul=self.sliders["Level"])
-
-    def set(self, label, value):
-        super().set(label, value)
-        self.pitch_shift.value = semitones_to_ratio(self.get("Pitch"))
-
-    def load(self, path):
-        # jiná tabulka = nový přehrávač a přepojit rack
-        self.sound = self.make_player(load_sound_file(path))
-        self.path = path
-        self.instrument.rack.rebuild()
-
-    def file_name(self):
-        return Path(self.path).name
-
-    def extra(self):
-        return {"file": self.path}
-
-    def load_extra(self, data):
-        path = data.get("file")
-        if path and Path(path).exists():
-            self.load(path)

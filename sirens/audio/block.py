@@ -22,9 +22,3 @@ class Block(Adjustable):
     def connect(self, sound_above):
         """vezme zvuk shora (None = nic) a vrátí zvuk pro blok pod sebou"""
         raise NotImplementedError
-
-    def extra(self):
-        return {}
-
-    def load_extra(self, data):
-        pass
