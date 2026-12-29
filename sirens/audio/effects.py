@@ -30,7 +30,7 @@ class FilterBlock(EffectBlock):
         choice("Mode", ("Low-pass", "Band-pass", "High-pass"),
                help="Low-pass keeps the lows (darker), High-pass the highs (thinner), "
                     "Band-pass a band around the cutoff."),
-        Param("Cutoff", low=20, high=20000, default=1200, unit="Hz", logarithmic=True,
+        Param("Cutoff", low=20, high=HIGHEST_CUTOFF, default=1200, unit="Hz", logarithmic=True,
               help="Where the filter starts cutting."),
         Param("Resonance", low=1, high=10, default=1,
               help="Boost right at the cutoff: higher = sharper, whistling."),
