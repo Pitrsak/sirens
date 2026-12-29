@@ -7,7 +7,6 @@ from sirens.audio.signals import Crossfader, multiply, smooth
 
 SAMPLE_RATE = 44100
 BUFFER_SIZE = 512  # menší = menší zpoždění, víc práce pro procesor
-ALL_MIDI_DEVICES = 99  # pyo: poslouchat všechny MIDI vstupy
 MIDI_NOTE_ON = 0x90  # první bajt MIDI zprávy pro kanál 1
 MIDI_NOTE_OFF = 0x80
 
@@ -16,7 +15,6 @@ class AudioEngine:
     def __init__(self):
         # duplex=0 bez mikrofonu
         self.server = Server(sr=SAMPLE_RATE, nchnls=2, buffersize=BUFFER_SIZE, duplex=0)
-        self.server.setMidiInputDevice(ALL_MIDI_DEVICES)
         self.server.boot()
         self.server.start()
 
@@ -35,7 +33,7 @@ class AudioEngine:
         self.volume.value = volume
 
     def note_on(self, channel, pitch, velocity=100):
-        # nota jde do pyo jako z MIDI klaviatury, nástroj tak má pro obojí jednu cestu
+        # nota jde do pyo jako MIDI zpráva, nástroj ji chytá přes Notein
         self.server.addMidiEvent(MIDI_NOTE_ON + channel - 1, pitch, velocity)
 
     def note_off(self, channel, pitch):
