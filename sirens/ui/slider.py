@@ -111,6 +111,7 @@ class Slider(Canvas):
         wx.CallAfter(self.number_field.Destroy)
         self.number_field = None
         self.redraw()
+        # v políčku je zaokrouhlené číslo, proto ho ukládám, jen když ho někdo změnil
         if typed != self.number_text():
             try:
                 self.set_value(float(typed))

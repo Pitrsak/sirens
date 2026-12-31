@@ -1,3 +1,4 @@
+"""píseň: stopy, jejich patterny s notami a rozložení patternů na časové ose"""
 from dataclasses import dataclass
 
 from sirens.audio.instrument import Instrument

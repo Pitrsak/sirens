@@ -60,14 +60,14 @@ class FilterBlock(EffectBlock):
         cutoff = multiply(wobble, self.sliders["Cutoff"])
         envelope = self.instrument.envelope
         # len u pyo objektu je počet hlasů; dokud jsou oddělené, filtr se otvírá každé notě zvlášť
-        # hned za delayem a reverbem už jsou hlasy sečtené do jednoho
+        # kdekoli pod delayem nebo reverbem už jsou hlasy sečtené do jednoho
         voices_are_separate = len(sound) == len(envelope)
         if voices_are_separate:
             # obálka noty otevírá filtr, při Envelope 1 až na devítinásobek cutoffu
             opening = Sig(envelope, mul=multiply(self.sliders["Envelope"], 8), add=1)
             cutoff = multiply(cutoff, opening)
         safe_cutoff = Clip(cutoff, 20, self.HIGHEST_CUTOFF)
-        # starší uložené písně mají Resonance pod 1, tam je filtr nestabilní
+        # starší uložené písně a presety mají někdy Resonance pod 1, tam je filtr nestabilní
         safe_resonance = Clip(self.sliders["Resonance"], 1, 10)
         return SVF(sound, freq=safe_cutoff, q=safe_resonance, type=self.mode)
 

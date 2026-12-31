@@ -1,3 +1,4 @@
+"""barvy a písmo celé aplikace"""
 import wx
 
 BACKGROUND = wx.Colour(9, 9, 11)

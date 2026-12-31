@@ -1,10 +1,11 @@
+"""jak měnit zvuk za hraní bez cvakání a bez pádu programu"""
 import time
 
 from pyo import InputFader, Mix, Sig, SigTo
 
-SMOOTH_TIME = 0.03  # za kolik s dojede slider na novou hodnotu, skok by cvakl
-FADE_TIME = 0.05  # délka prolnutí v s
-FORGET_AFTER = 1.0  # po kolika s zahodit starý zvuk, s rezervou nad FADE_TIME
+SMOOTH_TIME = 0.03  # za kolik sekund dojede slider na novou hodnotu, skok by cvakl
+FADE_TIME = 0.05  # délka prolnutí v sekundách
+FORGET_AFTER = 1.0  # po kolika sekundách zahodit starý zvuk, s rezervou nad FADE_TIME
 KEPT_TABLES = []
 
 

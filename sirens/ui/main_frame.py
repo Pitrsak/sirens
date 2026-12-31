@@ -1,3 +1,4 @@
+"""hlavní okno: záložky, Play, Open, Save, časovač na překreslování a automatické ukládání"""
 import json
 import time
 from pathlib import Path

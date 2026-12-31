@@ -1,3 +1,4 @@
+"""záložka Visual: náhled obrazu, vrstvy vpravo a zobrazení přes celou obrazovku"""
 from sirens.ui.fullscreen import FullscreenWindow
 from sirens.ui.page import Page
 from sirens.ui.stack_editor import StackEditor
