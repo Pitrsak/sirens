@@ -1,4 +1,4 @@
-"""osciloskop a spektrum, DFT počítám sám (bez np.fft a pyo Spectrum)"""
+"""osciloskop a spektrum"""
 
 import numpy as np
 from pyo import NewTable, TableRec, TrigFunc
@@ -40,23 +40,8 @@ class Analyzer:
         self.samples = np.zeros(size, dtype=np.float32)
         self.freqs = np.arange(size // 2) * sample_rate / size
         self.spectrum = np.full(size // 2, SILENCE_DB, dtype=np.float32)
-        self.prepare_dft(size)
-
-    def prepare_dft(self, size):
-        """DFT podle přednášky
-
-        X[k] = sum x[n] * w[n] * e^(-j * 2*pi * k * n / N)
-        n je číslo vzorku, k číslo frekvence, N počet vzorků, j je imaginární jednotka
-        reálná část je součet s cos, imaginární se sin, obě matice spočítám jednou předem
-        """
-        n = np.arange(size)
-        # u reálného signálu je druhá polovina spektra zrcadlová
-        k = np.arange(size // 2).reshape(-1, 1)
-        angles = 2 * np.pi * k * n / size
-        self.cos_waves = np.cos(angles).astype(np.float32)
-        self.sin_waves = np.sin(angles).astype(np.float32)
         # Hannovo okno ztlumí kraje úseku, jinak spektrum prosakuje (leakage)
-        self.window = (0.5 - 0.5 * np.cos(2 * np.pi * n / (size - 1))).astype(np.float32)
+        self.window = np.hanning(size)
 
     # volá ho pyo ze zvukového vlákna, tak jen nastaví příznak
     def mark_ready(self):
@@ -74,16 +59,16 @@ class Analyzer:
         return True
 
     def update_spectrum(self):
-        new_spectrum = np.maximum(to_db(self.dft(self.samples)), SILENCE_DB)
+        new_spectrum = np.maximum(to_db(self.amplitudes(self.samples)), SILENCE_DB)
         # nahoru skočí hned, dolů padá pomalu, jinak spektrum bliká
         self.spectrum = np.maximum(new_spectrum, self.spectrum - FALL_DB)
 
-    def dft(self, samples):
-        windowed = samples * self.window
-        real = self.cos_waves @ windowed
-        imaginary = -(self.sin_waves @ windowed)
-        # dělení součtem okna vrátí amplitudu, krát 2 za zrcadlovou polovinu, kterou nepočítám
-        return 2 * np.sqrt(real ** 2 + imaginary ** 2) / self.window.sum()
+    def amplitudes(self, samples):
+        """jak silná je v úseku každá frekvence, počítá to hotová FFT z numpy"""
+        # rfft vrací o jednu frekvenci víc, než je ve freqs
+        result = np.fft.rfft(samples * self.window)[:len(self.freqs)]
+        # dělení součtem okna vrátí amplitudu, krát 2 za zrcadlovou polovinu, kterou rfft nepočítá
+        return 2 * np.abs(result) / self.window.sum()
 
     def scope(self):
         """úsek začíná průchodem nulou nahoru (trigger), vlna na obrazovce pak stojí"""
