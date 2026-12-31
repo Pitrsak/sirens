@@ -12,7 +12,7 @@
         "Decay": 0.5,
         "Sustain": 0.75,
         "Release": 0.2,
-        "Volume": 0.7
+        "Volume": 0.85
       },
       "blocks": [
         {
@@ -33,7 +33,7 @@
           "block": "Filter",
           "values": {
             "Mode": 0,
-            "Cutoff": 500,
+            "Cutoff": 1000,
             "Resonance": 1,
             "Envelope": 0.15,
             "Wobble": 0,
@@ -3007,35 +3007,9 @@
         "Decay": 1.2,
         "Sustain": 0,
         "Release": 0.3,
-        "Volume": 0.65
+        "Volume": 0.18
       },
       "blocks": [
-        {
-          "block": "Piano",
-          "values": {
-            "Octave": 0,
-            "Detune": 0,
-            "Ring": 3,
-            "Brightness": 0.8,
-            "Stiffness": 0,
-            "Level": 0.5
-          },
-          "extra": {},
-          "enabled": true
-        },
-        {
-          "block": "Piano",
-          "values": {
-            "Octave": -1,
-            "Detune": 0,
-            "Ring": 3,
-            "Brightness": 0.8,
-            "Stiffness": 0,
-            "Level": 0.3
-          },
-          "extra": {},
-          "enabled": true
-        },
         {
           "block": "Oscillator",
           "values": {
@@ -3045,7 +3019,21 @@
             "Pitch drop": 0,
             "Drop time": 0.06,
             "Brightness": 1,
-            "Level": 0.15
+            "Level": 0.6
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Oscillator",
+          "values": {
+            "Wave": 1,
+            "Octave": -1,
+            "Detune": 0,
+            "Pitch drop": 0,
+            "Drop time": 0.06,
+            "Brightness": 1,
+            "Level": 0.4
           },
           "extra": {},
           "enabled": true
@@ -4829,7 +4817,7 @@
         "Decay": 0.1,
         "Sustain": 0,
         "Release": 0.05,
-        "Volume": 0.7
+        "Volume": 0.4
       },
       "blocks": [
         {

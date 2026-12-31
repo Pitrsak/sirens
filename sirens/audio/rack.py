@@ -1,10 +1,10 @@
 """bloky jednoho nástroje, zapojené shora dolů"""
 
 from sirens.audio.effects import BitcrushBlock, DelayBlock, DistortionBlock, FilterBlock, ReverbBlock
-from sirens.audio.sources import NoiseBlock, OscillatorBlock, PianoBlock
+from sirens.audio.sources import NoiseBlock, OscillatorBlock
 from sirens.stack import Stack
 
-ALL_BLOCKS = [OscillatorBlock, PianoBlock, NoiseBlock,
+ALL_BLOCKS = [OscillatorBlock, NoiseBlock,
               FilterBlock, DistortionBlock, BitcrushBlock, DelayBlock, ReverbBlock]
 
 

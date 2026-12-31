@@ -10,20 +10,34 @@
       "instrument": {
         "Attack": 0.002,
         "Decay": 4,
-        "Sustain": 1,
+        "Sustain": 0,
         "Release": 0.5,
-        "Volume": 0.6
+        "Volume": 0.95
       },
       "blocks": [
         {
-          "block": "Piano",
+          "block": "Oscillator",
           "values": {
+            "Wave": 1,
             "Octave": 0,
             "Detune": 0,
-            "Ring": 10,
-            "Brightness": 0.65,
-            "Stiffness": 0.3,
-            "Level": 0.7
+            "Pitch drop": 0,
+            "Drop time": 0.06,
+            "Brightness": 1,
+            "Level": 1
+          },
+          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Filter",
+          "values": {
+            "Mode": 0,
+            "Cutoff": 1000,
+            "Resonance": 1,
+            "Envelope": 0.1,
+            "Wobble": 0,
+            "Wobble rate": 2
           },
           "extra": {},
           "enabled": true
@@ -648,7 +662,7 @@
             {
               "step": 0,
               "pitch": 60,
-              "length": 15,
+              "length": 7,
               "velocity": 118
             },
             {
@@ -671,6 +685,12 @@
             },
             {
               "step": 8,
+              "pitch": 60,
+              "length": 7,
+              "velocity": 82
+            },
+            {
+              "step": 8,
               "pitch": 63,
               "length": 7,
               "velocity": 82
@@ -684,19 +704,19 @@
             {
               "step": 16,
               "pitch": 53,
-              "length": 15,
+              "length": 7,
               "velocity": 118
             },
             {
               "step": 16,
               "pitch": 56,
-              "length": 15,
+              "length": 7,
               "velocity": 118
             },
             {
               "step": 16,
               "pitch": 60,
-              "length": 15,
+              "length": 7,
               "velocity": 118
             },
             {
@@ -706,52 +726,118 @@
               "velocity": 82
             },
             {
+              "step": 24,
+              "pitch": 53,
+              "length": 7,
+              "velocity": 82
+            },
+            {
+              "step": 24,
+              "pitch": 56,
+              "length": 7,
+              "velocity": 82
+            },
+            {
+              "step": 24,
+              "pitch": 60,
+              "length": 7,
+              "velocity": 82
+            },
+            {
               "step": 32,
               "pitch": 36,
-              "length": 15,
+              "length": 7,
               "velocity": 118
             },
             {
               "step": 32,
               "pitch": 55,
-              "length": 15,
+              "length": 7,
               "velocity": 118
             },
             {
               "step": 32,
               "pitch": 60,
-              "length": 15,
+              "length": 7,
               "velocity": 118
             },
             {
               "step": 32,
               "pitch": 63,
-              "length": 15,
+              "length": 7,
               "velocity": 118
+            },
+            {
+              "step": 40,
+              "pitch": 48,
+              "length": 7,
+              "velocity": 82
+            },
+            {
+              "step": 40,
+              "pitch": 55,
+              "length": 7,
+              "velocity": 82
+            },
+            {
+              "step": 40,
+              "pitch": 60,
+              "length": 7,
+              "velocity": 82
+            },
+            {
+              "step": 40,
+              "pitch": 63,
+              "length": 7,
+              "velocity": 82
             },
             {
               "step": 48,
               "pitch": 34,
-              "length": 15,
+              "length": 7,
               "velocity": 118
             },
             {
               "step": 48,
               "pitch": 58,
-              "length": 15,
+              "length": 7,
               "velocity": 118
             },
             {
               "step": 48,
               "pitch": 62,
-              "length": 15,
+              "length": 7,
               "velocity": 118
             },
             {
               "step": 48,
               "pitch": 65,
-              "length": 15,
+              "length": 7,
               "velocity": 118
+            },
+            {
+              "step": 56,
+              "pitch": 46,
+              "length": 7,
+              "velocity": 82
+            },
+            {
+              "step": 56,
+              "pitch": 58,
+              "length": 7,
+              "velocity": 82
+            },
+            {
+              "step": 56,
+              "pitch": 62,
+              "length": 7,
+              "velocity": 82
+            },
+            {
+              "step": 56,
+              "pitch": 65,
+              "length": 7,
+              "velocity": 82
             }
           ]
         },

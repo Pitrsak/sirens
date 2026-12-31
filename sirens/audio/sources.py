@@ -3,7 +3,7 @@
 import math
 from functools import cache
 
-from pyo import LFO, DataTable, Mix, Noise, Sig, Sine, TrigEnv
+from pyo import LFO, DataTable, Mix, Noise, Sig, TrigEnv
 
 from sirens.audio.block import Block
 from sirens.audio.signals import multiply, smooth
@@ -117,53 +117,3 @@ class NoiseBlock(SourceBlock):
     def __init__(self, instrument):
         super().__init__(instrument)
         self.sound = Noise(mul=self.loudness())
-
-
-class PianoBlock(TunedSourceBlock):
-    """aditivní syntéza ze sinusovek, alikvoty n = 1..8
-
-    alikvoty jsou tišší sinusovky na skoro celých násobcích frekvence noty, dávají tónu barvu
-    f_n = n * f * sqrt(1 + B * n^2), B je tuhost struny, ta posouvá vyšší alikvoty nahoru
-    """
-    NAME = "Piano"
-    OVERTONES = range(1, 9)
-    MAX_STIFFNESS = 0.001  # B při slideru Stiffness na 1
-    PARAMS = [
-        *TUNING_PARAMS,
-        Param("Ring", low=0.2, high=10, default=3, unit="s", logarithmic=True,
-              help="How long the string rings after it is struck."),
-        Param("Brightness", low=0, high=1, default=0.5,
-              help="How loud the higher overtones are: low = soft and round, high = bright and hard."),
-        Param("Stiffness", low=0, high=1, default=0.3,
-              help="Stretches the overtones slightly sharp like a real piano string. "
-                   "0 = perfectly in tune overtones."),
-        LEVEL,
-    ]
-
-    def __init__(self, instrument):
-        super().__init__(instrument)
-        self.strengths = {n: smooth(self.strength_of(n)) for n in self.OVERTONES}
-        self.ratios = {n: smooth(self.ratio_of(n)) for n in self.OVERTONES}
-        overtones = [self.make_overtone(n) for n in self.OVERTONES]
-        # mul=0.5, součet alikvot by byl moc hlasitý
-        self.sound = Mix(overtones, voices=len(instrument.frequency), mul=0.5)
-
-    def make_overtone(self, n):
-        # vyšší alikvoty doznívají rychleji, za Ring / n
-        ringing = self.fall_after_key_press(multiply(self.sliders["Ring"], 1 / n))
-        loudness = multiply(multiply(self.loudness(), self.strengths[n]), ringing)
-        return Sine(freq=multiply(self.frequency, self.ratios[n]), mul=loudness)
-
-    def strength_of(self, n):
-        # první alikvota má sílu 1, každá další Brightness krát sílu předchozí
-        return self.get("Brightness") ** (n - 1)
-
-    def ratio_of(self, n):
-        stiffness = self.get("Stiffness") * self.MAX_STIFFNESS
-        return n * math.sqrt(1 + stiffness * n ** 2)
-
-    def set(self, label, value):
-        super().set(label, value)
-        for n in self.OVERTONES:
-            self.strengths[n].value = self.strength_of(n)
-            self.ratios[n].value = self.ratio_of(n)

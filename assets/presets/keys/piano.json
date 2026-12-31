@@ -1,21 +1,35 @@
 {
   "instrument": {
     "Attack": 0.002,
-    "Decay": 4,
-    "Sustain": 1,
+    "Decay": 3,
+    "Sustain": 0,
     "Release": 0.4,
-    "Volume": 0.8
+    "Volume": 0.55
   },
   "blocks": [
     {
-      "block": "Piano",
+      "block": "Oscillator",
       "values": {
+        "Wave": 1,
         "Octave": 0,
         "Detune": 0,
-        "Ring": 3,
-        "Brightness": 0.5,
-        "Stiffness": 0.3,
-        "Level": 0.5
+        "Pitch drop": 0,
+        "Drop time": 0.06,
+        "Brightness": 1,
+        "Level": 1
+      },
+      "extra": {},
+      "enabled": true
+    },
+    {
+      "block": "Filter",
+      "values": {
+        "Mode": 0,
+        "Cutoff": 700,
+        "Resonance": 1,
+        "Envelope": 0.1,
+        "Wobble": 0,
+        "Wobble rate": 2
       },
       "extra": {},
       "enabled": true

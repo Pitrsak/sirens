@@ -4,35 +4,9 @@
     "Decay": 1.2,
     "Sustain": 0,
     "Release": 0.3,
-    "Volume": 0.6
+    "Volume": 0.23
   },
   "blocks": [
-    {
-      "block": "Piano",
-      "values": {
-        "Octave": 0,
-        "Detune": 0,
-        "Ring": 3,
-        "Brightness": 0.8,
-        "Stiffness": 0,
-        "Level": 0.5
-      },
-      "extra": {},
-      "enabled": true
-    },
-    {
-      "block": "Piano",
-      "values": {
-        "Octave": -1,
-        "Detune": 0,
-        "Ring": 3,
-        "Brightness": 0.8,
-        "Stiffness": 0,
-        "Level": 0.3
-      },
-      "extra": {},
-      "enabled": true
-    },
     {
       "block": "Oscillator",
       "values": {
@@ -42,7 +16,21 @@
         "Pitch drop": 0,
         "Drop time": 0.06,
         "Brightness": 1,
-        "Level": 0.15
+        "Level": 0.6
+      },
+      "extra": {},
+      "enabled": true
+    },
+    {
+      "block": "Oscillator",
+      "values": {
+        "Wave": 1,
+        "Octave": -1,
+        "Detune": 0,
+        "Pitch drop": 0,
+        "Drop time": 0.06,
+        "Brightness": 1,
+        "Level": 0.4
       },
       "extra": {},
       "enabled": true
