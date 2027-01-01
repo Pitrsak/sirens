@@ -1,5 +1,6 @@
 """skládá výsledný obraz z vrstev, shora dolů podle seznamu"""
 
+import cv2
 import numpy as np
 
 from sirens.stack import Stack
@@ -34,4 +35,5 @@ class Painter(Stack):
         # záře se přičte jen k tomu, co se ukáže, ve schovaném snímku by se
         # sčítala každý snímek, až by všechno zbělalo
         self.last_picture = np.clip(picture, 0, 1)
-        return (np.clip(self.last_picture + glow, 0, 1) * 255).astype(np.uint8)
+        # krát 255 a zaokrouhlit na celá čísla, co vyjde nad 255, se ořízne na 255
+        return cv2.convertScaleAbs(self.last_picture + glow, alpha=255)

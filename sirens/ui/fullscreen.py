@@ -3,26 +3,25 @@
 import wx
 
 from sirens.ui.canvas import Canvas
-from sirens.ui.views import to_bitmap
 
 
 class FullscreenView(Canvas):
-    bitmap = None
+    picture = None
 
     def __init__(self, parent, on_double_click):
         super().__init__(parent, background=wx.BLACK)
         self.on_double_click_action = on_double_click
 
     def show(self, picture):
-        self.bitmap = to_bitmap(picture)
+        self.picture = picture
         self.redraw()
 
     def double_clicked(self, x, y):
         wx.CallAfter(self.on_double_click_action)
 
     def draw(self, pen, width, height):
-        if self.bitmap:
-            pen.picture(self.bitmap, 0, 0, width, height)
+        if self.picture is not None:
+            pen.picture(self.picture, 0, 0, width, height)
 
 
 class FullscreenWindow(wx.Frame):

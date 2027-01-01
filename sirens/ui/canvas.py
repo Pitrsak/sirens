@@ -1,5 +1,6 @@
 """základ ručně kreslených prvků"""
 
+import cv2
 import wx
 
 from sirens.ui import theme
@@ -56,12 +57,18 @@ class Pen:
             letter_width, _ = self.gc.GetTextExtent(letter)
             x += letter_width + spacing
 
-    def picture(self, bitmap, x, y, width, height):
-        scale = min(width / bitmap.Width, height / bitmap.Height)
-        shown_width = bitmap.Width * scale
-        shown_height = bitmap.Height * scale
-        left = x + (width - shown_width) / 2
-        top = y + (height - shown_height) / 2
+    def picture(self, picture, x, y, width, height):
+        """pole RGB bajtů (výška x šířka x 3) zvětší do daného místa a zachová poměr stran"""
+        picture_height, picture_width, _ = picture.shape
+        scale = min(width / picture_width, height / picture_height)
+        # aspoň 1 pixel, okno může být při otevírání na chvíli menší než okraje
+        shown_width = max(1, round(picture_width * scale))
+        shown_height = max(1, round(picture_height * scale))
+        # zvětšuje OpenCV, wx je na to pomalé a obraz se na slabším počítači seká
+        enlarged = cv2.resize(picture, (shown_width, shown_height))
+        bitmap = wx.Bitmap.FromBuffer(shown_width, shown_height, enlarged)
+        left = x + (width - shown_width) // 2
+        top = y + (height - shown_height) // 2
         self.gc.DrawBitmap(bitmap, left, top, shown_width, shown_height)
 
     def draw_only_inside(self, x, y, width, height):

@@ -247,9 +247,10 @@ class WarpLayer(Layer):
 
     def __init__(self):
         super().__init__()
-        columns = np.arange(WIDTH, dtype=np.float32)
-        rows = np.arange(HEIGHT, dtype=np.float32)
-        self.columns, self.rows = np.meshgrid(columns, rows)
+        # čísla sloupců jsou jeden řádek a čísla řádků jeden sloupec, sinus se tak počítá jen pro ně
+        # na celý obraz je numpy roztáhne až při sčítání (broadcasting)
+        self.columns = np.arange(WIDTH, dtype=np.float32).reshape(1, WIDTH)
+        self.rows = np.arange(HEIGHT, dtype=np.float32).reshape(HEIGHT, 1)
 
     def apply(self, picture, sound):
         amount = self.get("Amount") * (1 + self.reaction(sound))

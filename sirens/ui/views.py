@@ -2,8 +2,6 @@
 
 import math
 
-import wx
-
 from sirens.audio.analyzer import SILENCE_DB
 from sirens.ui import theme
 from sirens.ui.canvas import Canvas
@@ -107,21 +105,16 @@ class SpectrumView(GraphView):
             pen.text(str(db), self.left + 3, self.y_of(db) + 8, theme.TEXT_DIM, size=9)
 
 
-def to_bitmap(picture):
-    # FromBuffer bere přímo pole RGB bajtů (výška x šířka x 3)
-    height, width, _ = picture.shape
-    return wx.Bitmap.FromBuffer(width, height, picture)
-
-
 class PictureView(GraphView):
     TITLE = "Visual"
-    bitmap = None
+    picture = None
 
     def show(self, picture):
-        self.bitmap = to_bitmap(picture)
-        self.info = f"{self.bitmap.Width} x {self.bitmap.Height}"
+        self.picture = picture
+        height, width, _ = picture.shape
+        self.info = f"{width} x {height}"
         self.redraw()
 
     def draw_content(self, pen):
-        if self.bitmap:
-            pen.picture(self.bitmap, self.left, self.top, self.right - self.left, self.bottom - self.top)
+        if self.picture is not None:
+            pen.picture(self.picture, self.left, self.top, self.right - self.left, self.bottom - self.top)
