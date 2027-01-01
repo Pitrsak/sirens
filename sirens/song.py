@@ -94,6 +94,9 @@ class Song:
     def remove_track(self, track):
         # prázdný rack = nástroj přestane hrát
         track.instrument.rack.clear()
+        # nástroj a rack na sebe odkazují navzájem, bez rozpojení by je Python neuvolnil hned
+        # a pyo by je do té doby počítalo dál
+        track.instrument.rack = None
         self.tracks.remove(track)
 
     def used_bars(self):

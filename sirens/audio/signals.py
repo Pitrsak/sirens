@@ -42,7 +42,12 @@ class Crossfader:
         self.output.setInput(self.current_sound, fadetime=FADE_TIME)
 
     def forget_old_sounds(self):
-        # InputFader starý zvuk sám nedrží, bez old_sounds by ho Python uvolnil během prolnutí
         now = time.monotonic()
+        had_old_sounds = len(self.old_sounds) > 0
+        # old_sounds drží starý zvuk, dokud prolnutí bezpečně neskončí
         self.old_sounds = [(replaced_at, sound) for replaced_at, sound in self.old_sounds
                            if now - replaced_at < FORGET_AFTER]
+        if had_old_sounds and not self.old_sounds:
+            # InputFader drží i předchozí zvuk a pyo ho pořád počítá, i když není slyšet
+            # když dostane současný zvuk ještě jednou, předchozí pustí
+            self.output.setInput(self.current_sound, fadetime=FADE_TIME)
