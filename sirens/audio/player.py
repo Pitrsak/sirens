@@ -1,8 +1,8 @@
 """přehrávač: hodiny, které zapínají a vypínají noty"""
 
-import threading
-import time
 from dataclasses import dataclass
+
+from pyo import Pattern
 
 from sirens.song import BEATS_PER_BAR, TICKS_PER_BAR, TICKS_PER_STEP
 
@@ -15,7 +15,7 @@ class SoundingNote:
 
 
 class Player:
-    """Loop opakuje otevřený pattern každé stopy, Song hraje časovou osu"""
+    """dva režimy: Loop opakuje otevřený pattern každé stopy, Song hraje skladbu podle časové osy"""
     def __init__(self, engine, song):
         self.engine = engine
         self.song = song
@@ -25,7 +25,10 @@ class Player:
         self.next_tick = 0  # zahraje se příště
         self.playing_tick = 0  # právě zní
         self.sounding_notes = []
-        self.thread = None
+        # Pattern z pyo pravidelně volá play_tick, jako v ukázce ze cvičení
+        # s našimi patterny, ve kterých jsou noty, nemá tenhle Pattern nic společného
+        # play_tick volá zvuková část pyo, takže běží souběžně s oknem
+        self.clock = Pattern(self.play_tick, time=self.seconds_per_tick())
 
     def toggle(self):
         if self.playing:
@@ -36,33 +39,27 @@ class Player:
     def play(self):
         self.next_tick = self.first_tick()
         self.playing = True
-        # vlastní vlákno, ať hodiny nebrzdí okno, daemon neblokuje zavření programu
-        self.thread = threading.Thread(target=self.run_clock, daemon=True)
-        self.thread.start()
+        self.clock.play()
 
     def stop(self):
         if not self.playing:
             return
         self.playing = False
-        self.thread.join()
+        self.clock.stop()
         # jinak by noty zůstaly viset
         for note in self.sounding_notes:
             self.engine.note_off(note.channel, note.pitch)
         self.sounding_notes = []
 
-    def run_clock(self):
-        # čas dalšího tiku se přičítá k minulému, takže se zpoždění nesčítají
-        next_tick_time = time.perf_counter()
-        while self.playing:
-            self.play_tick()
-            next_tick_time += self.seconds_per_tick()
-            time.sleep(max(0, next_tick_time - time.perf_counter()))
-
     def seconds_per_tick(self):
+        # tik je nejmenší krok přehrávače
+        # jedna šestnáctina má 3 tiky a celý takt 48
         seconds_per_beat = 60 / self.song.tempo
         return seconds_per_beat * BEATS_PER_BAR / TICKS_PER_BAR
 
     def play_tick(self):
+        # přepočítává se pokaždé, aby se změna tempa za hraní hned projevila
+        self.clock.time = self.seconds_per_tick()
         # nejdřív vypnout: stejná nota může na jednom tiku skončit i začít
         self.end_finished_notes()
         if self.next_tick >= self.end_tick():
@@ -74,6 +71,7 @@ class Player:
         self.next_tick += 1
 
     def first_tick(self):
+        # když si uživatel na ose vybere takt až za posledním obsazeným, hraje se od začátku
         if self.mode == "Song" and self.start_bar < self.song.used_bars():
             return self.start_bar * TICKS_PER_BAR
         return 0
@@ -95,7 +93,7 @@ class Player:
         if pattern is None:
             return
         channel = track.instrument.channel
-        # kopie, okno může noty měnit za běhu
+        # procházím kopii seznamu, protože v okně se zrovna může nota přidat nebo smazat
         for note in list(pattern.notes):
             if note.step * TICKS_PER_STEP == tick:
                 self.engine.note_on(channel, note.pitch, note.velocity)
