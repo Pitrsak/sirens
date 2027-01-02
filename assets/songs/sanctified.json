@@ -26,7 +26,6 @@
             "Brightness": 0.3058,
             "Level": 0.3738
           },
-          "extra": {},
           "enabled": true
         },
         {
@@ -34,7 +33,6 @@
           "values": {
             "Level": 0.3058
           },
-          "extra": {},
           "enabled": true
         },
         {
@@ -48,7 +46,6 @@
             "Brightness": 0.1068,
             "Level": 0.3204
           },
-          "extra": {},
           "enabled": true
         },
         {
@@ -57,7 +54,6 @@
             "Drive": 9.7654,
             "Mix": 0.7961
           },
-          "extra": {},
           "enabled": true
         },
         {
@@ -70,7 +66,6 @@
             "Wobble": 0.0568,
             "Wobble rate": 0.1025
           },
-          "extra": {},
           "enabled": true
         }
       ],
@@ -228,7 +223,6 @@
             "Brightness": 0.0971,
             "Level": 0.5
           },
-          "extra": {},
           "enabled": true
         },
         {
@@ -241,7 +235,6 @@
             "Wobble": 0.0524,
             "Wobble rate": 0.3428
           },
-          "extra": {},
           "enabled": true
         },
         {
@@ -250,7 +243,6 @@
             "Drive": 25.2384,
             "Mix": 1
           },
-          "extra": {},
           "enabled": true
         },
         {
@@ -264,7 +256,6 @@
             "Brightness": 0.0825,
             "Level": 0.3981
           },
-          "extra": {},
           "enabled": true
         }
       ],
@@ -356,7 +347,7 @@
         "Decay": 0.0381,
         "Sustain": 0.1019,
         "Release": 0.0445,
-        "Volume": 0.8398
+        "Volume": 0.47
       },
       "blocks": [
         {
@@ -370,7 +361,6 @@
             "Brightness": 0.7655,
             "Level": 0.9029
           },
-          "extra": {},
           "enabled": true
         },
         {
@@ -383,7 +373,6 @@
             "Wobble": 0,
             "Wobble rate": 0.1
           },
-          "extra": {},
           "enabled": true
         },
         {
@@ -392,7 +381,6 @@
             "Drive": 31.698,
             "Mix": 1
           },
-          "extra": {},
           "enabled": true
         }
       ],
@@ -706,7 +694,6 @@
             "Brightness": 0.3058,
             "Level": 0.5
           },
-          "extra": {},
           "enabled": true
         },
         {
@@ -715,7 +702,6 @@
             "Drive": 19.3463,
             "Mix": 0.2427
           },
-          "extra": {},
           "enabled": true
         },
         {
@@ -728,7 +714,6 @@
             "Wobble": 0.4456,
             "Wobble rate": 6.7551
           },
-          "extra": {},
           "enabled": true
         }
       ],
@@ -838,7 +823,6 @@
             "Brightness": 0.335,
             "Level": 0.4903
           },
-          "extra": {},
           "enabled": true
         },
         {
@@ -851,7 +835,6 @@
             "Wobble": 0.0655,
             "Wobble rate": 0.4073
           },
-          "extra": {},
           "enabled": true
         },
         {
@@ -860,7 +843,6 @@
             "Drive": 14.2771,
             "Mix": 0.7282
           },
-          "extra": {},
           "enabled": true
         }
       ],
@@ -1231,7 +1213,6 @@
           "values": {
             "Level": 0.2621
           },
-          "extra": {},
           "enabled": true
         },
         {
@@ -1244,7 +1225,6 @@
             "Wobble": 0,
             "Wobble rate": 0.2043
           },
-          "extra": {},
           "enabled": true
         },
         {
@@ -1253,7 +1233,6 @@
             "Drive": 20.4805,
             "Mix": 0.1748
           },
-          "extra": {},
           "enabled": true
         }
       ],
@@ -1411,7 +1390,6 @@
             "Brightness": 0.8641,
             "Level": 0.8155
           },
-          "extra": {},
           "enabled": true
         },
         {
@@ -1424,7 +1402,6 @@
             "Wobble": 0.1529,
             "Wobble rate": 0.6666
           },
-          "extra": {},
           "enabled": true
         },
         {
@@ -1434,7 +1411,6 @@
             "Damping": 0.7718,
             "Mix": 0.2524
           },
-          "extra": {},
           "enabled": true
         },
         {
@@ -1443,7 +1419,6 @@
             "Drive": 16.0002,
             "Mix": 0.5194
           },
-          "extra": {},
           "enabled": true
         },
         {
@@ -1452,7 +1427,6 @@
             "Bits": 6,
             "Mix": 0.5146
           },
-          "extra": {},
           "enabled": true
         }
       ],
@@ -3067,80 +3041,78 @@
         "Decay": 0.0556,
         "Sustain": 0.7961,
         "Release": 0.0798,
-        "Volume": 0.0437
+        "Volume": 0.5459
       },
       "blocks": [
         {
           "block": "Oscillator",
           "values": {
             "Wave": 1,
-            "Octave": -1,
-            "Detune": 0.0,
+            "Octave": -2,
+            "Detune": -7,
             "Pitch drop": 0,
             "Drop time": 0.06,
-            "Brightness": 0.6602,
-            "Level": 0.8641
+            "Brightness": 1.0,
+            "Level": 0.4
           },
-          "extra": {},
           "enabled": true
         },
         {
           "block": "Oscillator",
           "values": {
             "Wave": 1,
-            "Octave": 0,
-            "Detune": 6.7961,
-            "Pitch drop": 5,
+            "Octave": -2,
+            "Detune": 7,
+            "Pitch drop": 0,
             "Drop time": 0.06,
-            "Brightness": 0.7233,
-            "Level": 0.4757
+            "Brightness": 1.0,
+            "Level": 0.4
           },
-          "extra": {},
           "enabled": true
         },
         {
           "block": "Oscillator",
           "values": {
-            "Wave": 2,
-            "Octave": 0,
-            "Detune": -6.7961,
+            "Wave": 1,
+            "Octave": -1,
+            "Detune": 0,
             "Pitch drop": 0,
             "Drop time": 0.06,
-            "Brightness": 0.432,
-            "Level": 0.4806
+            "Brightness": 1.0,
+            "Level": 0.3
           },
-          "extra": {},
+          "enabled": true
+        },
+        {
+          "block": "Distortion",
+          "values": {
+            "Drive": 12,
+            "Mix": 0.9
+          },
+          "enabled": true
+        },
+        {
+          "block": "Filter",
+          "values": {
+            "Mode": 2,
+            "Cutoff": 250,
+            "Resonance": 1,
+            "Envelope": 0,
+            "Wobble": 0,
+            "Wobble rate": 2
+          },
           "enabled": true
         },
         {
           "block": "Filter",
           "values": {
             "Mode": 0,
-            "Cutoff": 2261.6638,
+            "Cutoff": 5500,
             "Resonance": 1,
-            "Envelope": 0.2087,
-            "Wobble": 0.3539,
+            "Envelope": 0,
+            "Wobble": 0,
             "Wobble rate": 2
           },
-          "extra": {},
-          "enabled": true
-        },
-        {
-          "block": "Distortion",
-          "values": {
-            "Drive": 12.2648,
-            "Mix": 0.9029
-          },
-          "extra": {},
-          "enabled": true
-        },
-        {
-          "block": "Bitcrush",
-          "values": {
-            "Bits": 6,
-            "Mix": 1
-          },
-          "extra": {},
           "enabled": true
         }
       ],
@@ -3427,12 +3399,81 @@
   ],
   "visual": [
     {
+      "layer": "Feedback",
+      "values": {
+        "Fade": 0.9,
+        "Zoom": 1.03,
+        "Spin": 0.6,
+        "React to": 2,
+        "Reaction": 0.5
+      },
+      "enabled": true
+    },
+    {
+      "layer": "Warp",
+      "values": {
+        "Amount": 2,
+        "Waves": 3,
+        "Speed": 0.6,
+        "React to": 2,
+        "Reaction": 1
+      },
+      "enabled": true
+    },
+    {
+      "layer": "Ring",
+      "values": {
+        "React to": 2,
+        "Reaction": 1,
+        "Size": 0.2,
+        "Spectrum": 0.6,
+        "Color": 345,
+        "Brightness": 0.65,
+        "Line": 2
+      },
+      "enabled": true
+    },
+    {
+      "layer": "Particles",
+      "values": {
+        "React to": 5,
+        "Reaction": 1.2,
+        "Amount": 0.4,
+        "Speed": 9,
+        "Size": 2,
+        "Life": 0.97,
+        "Color": 35,
+        "Brightness": 0.5
+      },
+      "enabled": true
+    },
+    {
+      "layer": "Mirror",
+      "values": {
+        "Mode": 2
+      },
+      "enabled": true
+    },
+    {
+      "layer": "Ring",
+      "values": {
+        "React to": 4,
+        "Reaction": 1,
+        "Size": 0.1,
+        "Spectrum": 0.35,
+        "Color": 190,
+        "Brightness": 0.45,
+        "Line": 2
+      },
+      "enabled": true
+    },
+    {
       "layer": "Glow",
       "values": {
-        "Amount": 0.8,
+        "Amount": 0.45,
         "Radius": 10,
-        "React to": 0,
-        "Reaction": 1
+        "React to": 5,
+        "Reaction": 0.6
       },
       "enabled": true
     }
