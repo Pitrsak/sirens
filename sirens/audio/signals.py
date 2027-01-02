@@ -14,13 +14,13 @@ def smooth(value):
 
 
 def multiply(signal, by):
-    # ne signal * by: to by si pyo pamatovalo výsledek uvnitř signal
-    # a části starého zvuku by po přestavbě racku běžely dál
+    # nepoužívám signal * by, protože pyo by si pak výsledek uložilo dovnitř proměnné signal
+    # a po přestavbě racku by části starého zvuku běžely dál
     return Sig(signal, mul=by)
 
 
 def keep_forever(table):
-    # tabulku čte zvukové vlákno, kdyby ji Python uvolnil, program spadne
+    # tabulku čte zvukové vlákno, kdyby ji Python uvolnil z paměti, program by spadl
     KEPT_TABLES.append(table)
     return table
 
@@ -44,10 +44,10 @@ class Crossfader:
     def forget_old_sounds(self):
         now = time.monotonic()
         had_old_sounds = len(self.old_sounds) > 0
-        # old_sounds drží starý zvuk, dokud prolnutí bezpečně neskončí
+        # starý zvuk si nechávám o něco déle, než trvá prolnutí
         self.old_sounds = [(replaced_at, sound) for replaced_at, sound in self.old_sounds
                            if now - replaced_at < FORGET_AFTER]
         if had_old_sounds and not self.old_sounds:
-            # InputFader drží i předchozí zvuk a pyo ho pořád počítá, i když není slyšet
-            # když dostane současný zvuk ještě jednou, předchozí pustí
+            # InputFader si po prolnutí nechává i předchozí zvuk a pyo ho pořád počítá
+            # když InputFaderu nastavím ten současný ještě jednou, předchozí zahodí
             self.output.setInput(self.current_sound, fadetime=FADE_TIME)

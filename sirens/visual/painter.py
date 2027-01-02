@@ -32,8 +32,8 @@ class Painter(Stack):
             else:
                 picture = layer.apply(picture, self.sound)
 
-        # záře se přičte jen k tomu, co se ukáže, ve schovaném snímku by se
-        # sčítala každý snímek, až by všechno zbělalo
+        # záři přičtu jen k tomu, co se ukáže
+        # kdyby byla i ve snímku schovaném na příště, hromadila by se, až by všechno zbělalo
         self.last_picture = np.clip(picture, 0, 1)
-        # krát 255 a zaokrouhlit na celá čísla, co vyjde nad 255, se ořízne na 255
+        # hodnoty obrazu vynásobí číslem 255, zaokrouhlí na celá čísla a co vyjde nad 255, ořízne na 255
         return cv2.convertScaleAbs(self.last_picture + glow, alpha=255)

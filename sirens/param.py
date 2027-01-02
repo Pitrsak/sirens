@@ -1,4 +1,6 @@
-"""slidery a přepínače, okno je pro bloky, nástroje i vrstvy kreslí stejným kódem"""
+"""slidery a přepínače
+tady je jejich popis, okno podle něj kreslí ovládání bloků, nástrojů i vrstev jedním kódem
+"""
 
 import math
 from dataclasses import dataclass
@@ -12,7 +14,7 @@ class Param:
     default: float
     unit: str = ""
     step: float = 0  # > 0 skáče po krocích, 0 = plynule
-    logarithmic: bool = False  # pro frekvence a časy, malé hodnoty jsou jemnější
+    logarithmic: bool = False  # pro frekvence a časy, malé hodnoty jdou nastavit jemněji
     choices: tuple = ()  # neprázdné = tlačítka, hodnota je index
     help: str = ""
 

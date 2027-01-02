@@ -54,7 +54,7 @@ class Track:
         self.patterns = {letter: Pattern() for letter in PATTERN_NAMES}
         self.current = "A"
         self.arrangement = {}  # číslo taktu (od 0) -> jméno patternu
-        self.view_low = 48  # nejnižší nota vidět v editoru, C3
+        self.view_low = 48  # nejnižší nota, která je v editoru vidět, C3
 
     def current_pattern(self):
         return self.patterns[self.current]
@@ -94,16 +94,19 @@ class Song:
     def remove_track(self, track):
         # prázdný rack = nástroj přestane hrát
         track.instrument.rack.clear()
-        # nástroj a rack na sebe odkazují navzájem, bez rozpojení by je Python neuvolnil hned
-        # a pyo by je do té doby počítalo dál
+        # nástroj a rack na sebe navzájem odkazují
+        # bez tohohle by je Python hned neuvolnil a pyo by smazaný nástroj dál počítalo
         track.instrument.rack = None
         self.tracks.remove(track)
 
     def used_bars(self):
-        """kolik taktů přehrát, aby zazněl i poslední obsazený, aspoň 1"""
+        """kolik taktů se má přehrát, tedy až po poslední obsazený včetně, vždy aspoň 1
+
+        takty za koncem písně nepočítám, po zkrácení písně v nich totiž patterny zůstávají
+        """
         last_bar = 0
         for track in self.tracks:
-            # kopie klíčů (list), okno může arrangement měnit, když ho čte vlákno přehrávače
+            # kopie, protože na časové ose se zrovna může něco přidat nebo smazat
             for bar in list(track.arrangement):
                 if bar < self.bars:
                     last_bar = max(last_bar, bar)

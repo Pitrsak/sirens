@@ -59,8 +59,9 @@ class FilterBlock(EffectBlock):
         wobble = Sine(freq=self.sliders["Wobble rate"], mul=self.sliders["Wobble"], add=1)
         cutoff = multiply(wobble, self.sliders["Cutoff"])
         envelope = self.instrument.envelope
-        # len u pyo objektu je počet hlasů; dokud jsou oddělené, filtr se otvírá každé notě zvlášť
-        # kdekoli pod delayem nebo reverbem už jsou hlasy sečtené do jednoho
+        # len u pyo objektu vrací počet hlasů
+        # dokud jsou hlasy oddělené, filtr se otvírá u každé noty zvlášť
+        # za delayem nebo reverbem už jsou sečtené do jednoho
         voices_are_separate = len(sound) == len(envelope)
         if voices_are_separate:
             # obálka noty otevírá filtr, při Envelope 1 až na devítinásobek cutoffu
@@ -119,7 +120,7 @@ class DistortionBlock(ShaperBlock):
     ]
 
     def curve(self, x, drive):
-        # y = tanh(drive * x) / tanh(drive), dělení drží x = 1 na y = 1
+        # y = tanh(drive * x) / tanh(drive), díky dělení vyjde pro x = 1 zase y = 1
         return math.tanh(drive * x) / math.tanh(drive)
 
 
@@ -134,7 +135,7 @@ class BitcrushBlock(ShaperBlock):
     ]
 
     def curve(self, x, bits):
-        # b bitů = 2^b / 2 úrovní nad nulou, stejně pod ní a k tomu nula
+        # při b bitech je 2^b / 2 úrovní nad nulou, stejně tolik pod ní a k tomu nula
         levels_per_side = 2 ** bits / 2
         return round(x * levels_per_side) / levels_per_side
 

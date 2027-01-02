@@ -75,7 +75,10 @@ class KeyboardPlayer(wx.EventFilter):
             self.stop_all()
 
     def FilterEvent(self, event):
-        """wx sem pošle každou událost v aplikaci, Event_Processed = dál už ji nikdo nedostane"""
+        """wx sem posílá každou událost v aplikaci
+
+        když vrátím Event_Processed, nikdo další už ji nedostane
+        """
         is_key_down = event.GetEventType() == wx.wxEVT_KEY_DOWN
         is_key_up = event.GetEventType() == wx.wxEVT_KEY_UP
         if not (is_key_down or is_key_up):

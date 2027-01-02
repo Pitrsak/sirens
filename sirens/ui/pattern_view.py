@@ -146,7 +146,7 @@ class PatternView(Canvas):
     def draw_notes(self, pen):
         for note in self.track.current_pattern().notes:
             if self.is_visible(note.pitch):
-                # slabší nota je průhlednější, 60 z 255 ji ještě nechá vidět
+                # slabší nota je průhlednější, ale krytí má aspoň 60 z 255, aby byla pořád vidět
                 alpha = 60 + round(195 * note.velocity / MAX_VELOCITY)
                 pen.box(self.x_of(note.step) + 1, self.y_of(note.pitch) + 1,
                         note.length * self.step_width() - 2, self.row_height() - 2,

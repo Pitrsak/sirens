@@ -160,7 +160,7 @@ def duplicate_track(song, track):
 
 def write(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
-    # zapíšu vedle a přejmenuju, při pádu tak nezůstane půlka souboru
+    # zapíšu do pomocného souboru vedle a pak ho přejmenuju, při pádu tak nezůstane půlka souboru
     unfinished = path.with_suffix(".tmp")
     unfinished.write_text(json.dumps(rounded(data), indent=2), encoding="utf-8")
     os.replace(unfinished, path)

@@ -42,12 +42,14 @@ class SourceBlock(Block):
     def connect(self, sound_above):
         if sound_above is None:
             return self.sound
-        # sčítám po hlasech, filtr pod tím pak může otvírat každou notu zvlášť
+        # zdroje sčítám po hlasech (hlas = jedna znějící nota)
+        # filtr pod nimi se pak může otvírat u každé noty zvlášť
         return Mix([sound_above, self.sound], voices=len(self.sound))
 
     def fall_after_key_press(self, seconds):
         """po každém stisku projede jednou křivku z 1 do 0 za daný čas (TrigEnv)"""
-        # interp=1 je v pyo bez interpolace, jinak křivka na konci skočí zpátky na 1
+        # interp=1 v pyo vypíná interpolaci (dopočítávání hodnot mezi body)
+        # se zapnutou interpolací by křivka na konci skočila zpátky na 1
         return TrigEnv(self.instrument.key_pressed, falling_curve(), dur=seconds, interp=1)
 
 
@@ -69,7 +71,8 @@ class TunedSourceBlock(SourceBlock):
 class OscillatorBlock(TunedSourceBlock):
     NAME = "Oscillator"
     WAVES = ("Sine", "Saw", "Square", "Triangle")
-    # pyo LFO zvládne i slyšitelné tóny, čísla jeho tvarů jsou v pořadí WAVES
+    # LFO z pyo zvládne i slyšitelné tóny
+    # čísla, kterými se v něm vybírá tvar vlny, jsou tu ve stejném pořadí jako WAVES
     PYO_WAVE_NUMBERS = (7, 0, 2, 3)  # 7 je sinus, čistý jen při Brightness 0
     PARAMS = [
         choice("Wave", WAVES, default=1,

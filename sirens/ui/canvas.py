@@ -58,13 +58,15 @@ class Pen:
             x += letter_width + spacing
 
     def picture(self, picture, x, y, width, height):
-        """pole RGB bajtů (výška x šířka x 3) zvětší do daného místa a zachová poměr stran"""
+        """vykreslí pole RGB bajtů (výška x šířka x 3) do obdélníku
+        obraz zvětší nebo zmenší, aby byl v obdélníku co největší, poměr stran zůstane
+        """
         picture_height, picture_width, _ = picture.shape
         scale = min(width / picture_width, height / picture_height)
         # aspoň 1 pixel, okno může být při otevírání na chvíli menší než okraje
         shown_width = max(1, round(picture_width * scale))
         shown_height = max(1, round(picture_height * scale))
-        # zvětšuje OpenCV, wx je na to pomalé a obraz se na slabším počítači seká
+        # velikost měním přes OpenCV, protože wx je na to pomalé a na slabším počítači by se obraz sekal
         enlarged = cv2.resize(picture, (shown_width, shown_height))
         bitmap = wx.Bitmap.FromBuffer(shown_width, shown_height, enlarged)
         left = x + (width - shown_width) // 2
@@ -93,7 +95,7 @@ class Canvas(wx.Control):
         self.Bind(wx.EVT_LEFT_DCLICK, self.on_double_click)
         self.Bind(wx.EVT_MOTION, self.on_motion)
         self.Bind(wx.EVT_LEFT_UP, self.on_release)
-        # systém může capture sebrat, -1 = puštění mimo prvek
+        # když systém sebere prvku myš (capture), beru to jako puštění mimo prvek, proto -1
         self.Bind(wx.EVT_MOUSE_CAPTURE_LOST, lambda event: self.mouse_released(-1, -1))
         self.Bind(wx.EVT_MOUSEWHEEL, self.on_wheel)
         self.Bind(wx.EVT_ENTER_WINDOW, lambda event: self.set_mouse_over(True))

@@ -24,7 +24,8 @@ def see_through(color, alpha):
 
 
 def font(size=11, bold=False):
-    # na macOS je 1 bod 1 pixel, jinde 96/72 pixelu, text by byl o třetinu větší a nevešel by se
+    # na macOS je 1 bod 1 pixel, jinde 96/72 pixelu
+    # bez přepočtu by byl text o třetinu větší a nevešel by se
     if wx.Platform != "__WXMAC__":
         size = size * 72 / 96
     return wx.Font(wx.FontInfo(size).Family(wx.FONTFAMILY_SWISS).Bold(bold))

@@ -6,9 +6,11 @@ from pyo import NewTable, TableRec, TrigFunc
 RECORDING_SAMPLES = 2048  # délka úseku, delší = jemnější frekvence, pomalejší odezva
 SCOPE_SAMPLES = 512
 SILENCE_DB = -90  # spodní hranice spektra
-QUIET_DB = -60  # tohle a tišší beru jako ticho
+QUIET_DB = -60  # tuhle hlasitost a všechno tišší beru jako ticho
 FALL_DB = 2.5  # o kolik dB smí spektrum klesnout za jeden nový úsek
-LOWEST_PEAK_BIN = 2  # nejnižší koše při hledání vrcholu vynechám (posun celé vlny od nuly)
+# posun celé vlny od nuly je v koši 0 a kvůli oknu prosakuje i do koše 1
+# proto při hledání vrcholu oba přeskočím
+LOWEST_PEAK_BIN = 2
 
 BASS = (20, 250)  # pásma v Hz
 MID = (250, 2000)
@@ -67,13 +69,15 @@ class Analyzer:
         """jak silná je v úseku každá frekvence, počítá to hotová FFT z numpy"""
         # rfft vrací o jednu frekvenci víc, než je ve freqs
         result = np.fft.rfft(samples * self.window)[:len(self.freqs)]
-        # dělení součtem okna vrátí amplitudu, krát 2 za zrcadlovou polovinu, kterou rfft nepočítá
+        # vydělením součtem okna dostaneme amplitudu
+        # ještě násobíme dvěma, protože rfft nepočítá zrcadlovou polovinu spektra
         return 2 * np.abs(result) / self.window.sum()
 
     def scope(self):
         """úsek začíná průchodem nulou nahoru (trigger), vlna na obrazovce pak stojí"""
         current = self.samples[:-SCOPE_SAMPLES]
-        # following jsou stejné vzorky posunuté o jeden, hledám první dvojici pod nulou a nad ní
+        # following jsou tytéž vzorky posunuté o jeden
+        # hledám první místo, kde vlna prochází nulou nahoru
         following = self.samples[1:-SCOPE_SAMPLES + 1]
         goes_up_through_zero = (current < 0) & (following >= 0)
         start = np.argmax(goes_up_through_zero) + 1 if goes_up_through_zero.any() else 0

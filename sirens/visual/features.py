@@ -34,7 +34,7 @@ class SoundFeatures:
         self.bass = analyzer.band(*BASS)
         self.mid = analyzer.band(*MID)
         self.high = analyzer.band(*HIGH)
-        # pro každou frekvenci první koš analyzátoru na ní nebo nad ní
+        # ke každé frekvenci najde první koš analyzátoru, který má stejnou nebo vyšší
         bins = np.searchsorted(analyzer.freqs, self.freqs)
         self.spectrum = db_to_strength(analyzer.spectrum[bins])
         self.detect_beat(analyzer.band(*KICK_ATTACK))

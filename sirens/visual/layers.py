@@ -88,7 +88,7 @@ class RingLayer(Layer):
     ]
 
     def apply(self, picture, sound):
-        # spektrum a za ním pozpátku, kruh je pak souměrný a navazuje
+        # za spektrum přidám to samé pozpátku, kruh je pak souměrný a konec navazuje na začátek
         outline = np.concatenate([sound.spectrum, sound.spectrum[::-1]])
         # zvuk kruh nafoukne, při Reaction 1 nejvíc o polovinu
         size = self.get("Size") * (1 + 0.5 * self.reaction(sound))
@@ -173,7 +173,8 @@ class ParticlesLayer(Layer):
 class FeedbackLayer(Layer):
     """ozvěna obrazu: dosavadní obraz pootočí, zvětší nebo zmenší a ztmaví
 
-    co je v seznamu pod Feedbackem, kreslí se přes něj, a za tvary tak zůstávají stopy
+    při zapnutém Feedbacku se nezačíná od černé, ale od minulého snímku, proto zůstávají stopy
+    každým snímkem ho Feedback trochu ztmaví, takže stopy postupně mizí
     """
     NAME = "Feedback"
     IS_SOURCE = False
@@ -187,7 +188,8 @@ class FeedbackLayer(Layer):
     ]
 
     def apply(self, picture, sound):
-        # na zvuk reaguje jen přiblížení, 0.05 ho drží jemné
+        # na zvuk tu reaguje jenom přiblížení
+        # číslo 0.05 tu reakci zeslabuje
         zoom = self.get("Zoom") + 0.05 * self.reaction(sound)
         spin_and_zoom = cv2.getRotationMatrix2D(CENTER, self.get("Spin"), zoom)
         return cv2.warpAffine(picture, spin_and_zoom, (WIDTH, HEIGHT)) * self.get("Fade")
@@ -247,8 +249,9 @@ class WarpLayer(Layer):
 
     def __init__(self):
         super().__init__()
-        # čísla sloupců jsou jeden řádek a čísla řádků jeden sloupec, sinus se tak počítá jen pro ně
-        # na celý obraz je numpy roztáhne až při sčítání (broadcasting)
+        # posun do stran závisí jen na řádku a posun nahoru nebo dolů jen na sloupci
+        # sinus tak stačí spočítat jednou pro každý řádek a jednou pro každý sloupec
+        # na celý obraz to pak rozšíří numpy (broadcasting)
         self.columns = np.arange(WIDTH, dtype=np.float32).reshape(1, WIDTH)
         self.rows = np.arange(HEIGHT, dtype=np.float32).reshape(HEIGHT, 1)
 
@@ -256,11 +259,12 @@ class WarpLayer(Layer):
         amount = self.get("Amount") * (1 + self.reaction(sound))
         wave_angle = 2 * np.pi * self.get("Waves")
         time = sound.time * self.get("Speed")
-        # posun do stran záleží na řádku, nahoru a dolů na sloupci
-        # 1.3: obě vlny nejdou stejným krokem
+        # posun nahoru a dolů kmitá 1,3krát rychleji než posun do stran
+        # při stejné rychlosti by se pohyb brzy viditelně opakoval
         moved_columns = self.columns + amount * np.sin(wave_angle * self.rows / HEIGHT + time)
         moved_rows = self.rows + amount * np.sin(wave_angle * self.columns / WIDTH + 1.3 * time)
-        # remap vezme každý pixel z posunutého místa, za okrajem obraz zrcadlí, jinak jsou tam černé díry
+        # remap vezme každý pixel z posunutého místa
+        # za okrajem obraz zrcadlí, jinak by tam byly černé díry
         return cv2.remap(picture, moved_columns.astype(np.float32), moved_rows.astype(np.float32),
                          cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
 
