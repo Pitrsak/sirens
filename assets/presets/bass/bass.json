@@ -2,7 +2,7 @@
   "instrument": {
     "Attack": 0.0167,
     "Decay": 0.0441,
-    "Sustain": 0.5874,
+    "Sustain": 0.8223,
     "Release": 0.2333,
     "Volume": 0.3835
   },
@@ -18,7 +18,6 @@
         "Brightness": 0.335,
         "Level": 0.4903
       },
-      "extra": {},
       "enabled": true
     },
     {
@@ -31,7 +30,6 @@
         "Wobble": 0.0655,
         "Wobble rate": 0.4073
       },
-      "extra": {},
       "enabled": true
     },
     {
@@ -40,7 +38,6 @@
         "Drive": 14.2771,
         "Mix": 0.7282
       },
-      "extra": {},
       "enabled": true
     }
   ]

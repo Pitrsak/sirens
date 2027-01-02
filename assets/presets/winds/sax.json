@@ -4,7 +4,7 @@
     "Decay": 0.5,
     "Sustain": 0.75,
     "Release": 0.2,
-    "Volume": 0.7
+    "Volume": 0.85
   },
   "blocks": [
     {
@@ -18,20 +18,18 @@
         "Brightness": 1,
         "Level": 0.7
       },
-      "extra": {},
       "enabled": true
     },
     {
       "block": "Filter",
       "values": {
         "Mode": 0,
-        "Cutoff": 500,
+        "Cutoff": 1000,
         "Resonance": 1,
         "Envelope": 0.15,
         "Wobble": 0,
         "Wobble rate": 2
       },
-      "extra": {},
       "enabled": true
     },
     {
@@ -41,7 +39,6 @@
         "Damping": 0.5,
         "Mix": 0.3
       },
-      "extra": {},
       "enabled": true
     }
   ]
