@@ -26,7 +26,7 @@ py -3.13 -m venv .venv
 
 1. Tlačítkem `Open` otevřete `assets/songs/sanctified.json`.
 2. V záložce `Song` přepněte `Mode` na `Song`.
-3. V záložce `Visual` přidejte tlačítkem `Add layer` vrstvu `Ring`.
+3. Přejděte do záložky `Visual`.
 4. Stiskněte mezerník.
 
 ## Ovládání
